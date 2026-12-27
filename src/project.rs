@@ -191,10 +191,14 @@ impl Project {
 
     /// Where this project's pictures go. The path is part of the name, so two copies of an app never mix.
     pub fn captures(&self) -> Result<PathBuf> {
+        Ok(crate::home::captures_dir()?.join(self.slug()))
+    }
+
+    pub fn slug(&self) -> String {
         let slug: String = self.config.name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
         // FNV-1a: small, and the same on every run.
         let hash = self.root.to_string_lossy().bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
-        Ok(crate::home::captures_dir()?.join(format!("{slug}-{:08x}", hash as u32)))
+        format!("{slug}-{:08x}", hash as u32)
     }
 }
 

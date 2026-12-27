@@ -38,6 +38,27 @@ const settled = () => {
   })();
 };
 
+/** What can be pointed at on the screen: each visible control, picture or text, with its place as parts of the window. */
+const things = () => {
+  const out = [], clean = (t) => (t ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  for (const e of document.body.querySelectorAll("*")) {
+    if (out.length === 400) break;
+    const own = [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim());
+    if (!own && !e.matches("a,button,input,select,textarea,img,svg,video,canvas,[role],[data-testid]")) continue;
+    if (e.parentElement?.closest("svg")) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < 3 || r.height < 3 || r.bottom <= 0 || r.right <= 0 || r.top >= innerHeight || r.left >= innerWidth) continue;
+    // Something else on top, such as a bottom bar, means it cannot be seen there.
+    const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2)));
+    if (top && !e.contains(top) && !top.contains(e)) continue;
+    if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const name = e.tagName.toLowerCase() + (e.id ? `#${e.id}` : "") + (e.dataset.testid ? `[data-testid="${e.dataset.testid}"]` : "") + [...e.classList].slice(0, 4).map((c) => `.${c}`).join("");
+    const text = clean(e.getAttribute("aria-label") || e.getAttribute("alt") || e.innerText || e.getAttribute("placeholder"));
+    out.push({ name, text, at: [r.left / innerWidth, r.top / innerHeight, r.width / innerWidth, r.height / innerHeight].map((n) => Math.round(n * 1e4) / 1e4) });
+  }
+  return out;
+};
+
 const browser = await chromium.launch();
 
 async function play({ flow, variant, size }) {
@@ -47,22 +68,22 @@ async function play({ flow, variant, size }) {
   // Every opening gets a new, empty browser window, so nothing is left over from an earlier try.
   let context, page, cdp, here = null, open = false;
   const start = async () => {
-  await context?.close();
-  context = await browser.newContext({
-    viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.scale, reducedMotion: "reduce", bypassCSP: true,
-    ...(variant.localStorage.length ? { storageState: { cookies: [], origins: [{ origin: new URL(job.baseUrl).origin, localStorage: variant.localStorage }] } } : {}),
-  });
-  const { hostname, protocol } = new URL(job.baseUrl);
-  await context.addCookies(variant.cookies.map((c) => ({ ...c, domain: hostname, path: "/", secure: protocol === "https:" || /^__(Host|Secure)-/.test(c.name) })));
-  const css = ["*{caret-color:transparent!important}", ...job.hide.map((s) => `${s}{display:none!important}`)].join("\n");
-  await context.addInitScript((css) => {
-    const add = () => { const s = document.createElement("style"); s.textContent = css; document.head.append(s); };
-    if (document.head) add(); else addEventListener("DOMContentLoaded", add, { once: true });
-  }, css);
-  for (const pattern of job.block) await context.route(pattern, (r) => r.abort());
-  page = await context.newPage();
-  page.setDefaultTimeout(job.stepTimeoutMs);
-  cdp = await context.newCDPSession(page);
+    await context?.close();
+    context = await browser.newContext({
+      viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.scale, reducedMotion: "reduce", bypassCSP: true,
+      ...(variant.localStorage.length ? { storageState: { cookies: [], origins: [{ origin: new URL(job.baseUrl).origin, localStorage: variant.localStorage }] } } : {}),
+    });
+    const { hostname, protocol } = new URL(job.baseUrl);
+    await context.addCookies(variant.cookies.map((c) => ({ ...c, domain: hostname, path: "/", secure: protocol === "https:" || /^__(Host|Secure)-/.test(c.name) })));
+    const css = ["*{caret-color:transparent!important}", ...job.hide.map((s) => `${s}{display:none!important}`)].join("\n");
+    await context.addInitScript((css) => {
+      const add = () => { const s = document.createElement("style"); s.textContent = css; document.head.append(s); };
+      if (document.head) add(); else addEventListener("DOMContentLoaded", add, { once: true });
+    }, css);
+    for (const pattern of job.block) await context.route(pattern, (r) => r.abort());
+    page = await context.newPage();
+    page.setDefaultTimeout(job.stepTimeoutMs);
+    cdp = await context.newCDPSession(page);
   };
 
   const run = async (steps, what) => {
@@ -106,6 +127,7 @@ async function play({ flow, variant, size }) {
       mkdirSync(dirname(join(job.outDir, file)), { recursive: true });
       const bytes = Buffer.from(data, "base64");
       writeFileSync(join(job.outDir, file), bytes);
+      writeFileSync(join(job.outDir, file.replace(/webp$/, "json")), JSON.stringify(await page.evaluate(things)));
       emit({ event: "shot", ...at, state: s.id, file, bytes: bytes.length, ms: Math.round(performance.now() - t) });
     } catch (e) {
       broken.set(s.id, true); here = null; open = false;

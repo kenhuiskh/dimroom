@@ -50,7 +50,7 @@ When a state fails, the states that start from it are skipped and the rest go on
 
 The core starts the worker, writes one JSON job to its standard input, and reads one JSON event per line from its output.
 
-Job: `baseUrl`, `outDir`, `jobs` (flows at once), `stepTimeoutMs`, `hide`, and `plays`. Each play is one `flow`, `size` and `variant` (with its `cookies` and `localStorage`).
+Job: `baseUrl`, `outDir`, `jobs` (flows at once), `stepTimeoutMs`, `hide`, `block`, and `plays`. Each play is one `flow`, `size` and `variant` (with its `cookies` and `localStorage`).
 
 | Event | Fields |
 |---|---|
@@ -58,3 +58,5 @@ Job: `baseUrl`, `outDir`, `jobs` (flows at once), `stepTimeoutMs`, `hide`, and `
 | `failed` | `flow`, `state`, `variant`, `size`, `problem` |
 | `fatal` | `problem`. Nothing is saved, and the last capture stays |
 | `done` | none |
+
+Beside each picture the worker writes a `.json` file with the same name: a list of what can be seen there, each with `name` (how the page names the element), `text`, and `at` (x, y, width and height as parts of the window). The board uses it to say what is inside a marked box.

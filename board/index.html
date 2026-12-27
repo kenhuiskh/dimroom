@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-HK">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -15,6 +15,7 @@ button, select, input { font:inherit; color:inherit }
 header { position:sticky; top:0; z-index:5; display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; padding:10px 20px; background:var(--panel); border-bottom:1px solid var(--line) }
 h1 { margin:0; font-size:17px } h1 span { color:var(--red) }
 #about { color:var(--soft); margin-right:auto }
+[hidden] { display:none!important }
 .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden }
 .seg button { border:0; background:none; padding:5px 11px; cursor:pointer }
 .seg button + button { border-left:1px solid var(--line) }
@@ -28,7 +29,7 @@ h2 { margin:0 0 12px; font-size:16px; display:flex; gap:10px; align-items:baseli
 /* The screens hang from one steel rail, as in a siu mei shop window. */
 .state { border-top:4px solid var(--steel); padding:14px 22px 0 0; min-width:0 }
 .pair { display:flex; gap:8px }
-.shot { position:relative; display:block; width:var(--w); padding:0; border:0; background:none; cursor:zoom-in }
+.shot { position:relative; display:block; width:var(--w); padding:0; border:0; background:none; cursor:pointer }
 .shot::before { content:""; position:absolute; left:50%; top:-14px; height:14px; border-left:2px solid var(--steel) }
 .frame { display:block; width:100%; background:var(--panel); border:1px solid var(--line); border-radius:6px; overflow:hidden }
 .frame img { display:block; width:100%; height:100%; object-fit:cover; object-position:top }
@@ -37,72 +38,163 @@ h2 { margin:0 0 12px; font-size:16px; display:flex; gap:10px; align-items:baseli
 .cap { margin-top:7px; font-size:13px; max-width:calc(var(--w) * var(--n) + 8px * (var(--n) - 1)) } .cap b { font-weight:600; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .cap span { color:var(--soft); font-size:12px }
 #empty { max-width:60ch; margin:80px auto; text-align:center; color:var(--soft) } code { font:13px ui-monospace, monospace; color:var(--ink) }
-dialog { width:min(1500px, 96vw); height:94vh; max-width:none; max-height:none; border:1px solid var(--line); border-radius:12px; padding:0; background:var(--panel); color:var(--ink) }
-dialog::backdrop { background:#000a }
-.big { display:flex; flex-direction:column; height:100% }
-.bar { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line) } .bar div { margin-right:auto; min-width:0 } .bar small { color:var(--soft); display:block }
-.bar button { border:1px solid var(--line); background:none; border-radius:8px; padding:5px 11px; cursor:pointer }
-.stage { flex:1; min-height:0; display:flex; justify-content:safe center; gap:22px; padding:16px; overflow:auto }
-.stage figure { margin:0; display:flex; flex-direction:column; gap:6px; min-height:0 } .stage img { width:auto; height:auto; max-height:min(94vh - 130px, var(--h)); max-width:calc((min(1500px, 96vw) - 34px - 22px * (var(--n) - 1)) / var(--n)); border:1px solid var(--line); border-radius:6px } .stage figcaption { text-align:center; color:var(--soft) }
+.badge { position:absolute; right:6px; top:6px; z-index:1; padding:1px 8px; border-radius:99px; background:var(--red); color:#fff; font-size:12px }
+.btn { border:1px solid var(--line); background:var(--panel); border-radius:8px; padding:6px 12px; cursor:pointer } .btn:disabled { opacity:.45; cursor:default }
+.go { background:#a8201a; border-color:#a8201a; color:#fff; font-weight:600 }
+.row { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+textarea { width:100%; min-height:84px; resize:vertical; font:inherit; color:inherit; background:var(--panel); border:1px solid var(--steel); border-radius:8px; padding:9px 10px }
+/* Working on one screen: the flow on top, the screen in the middle, the order on the right. */
+#work { display:grid; grid-template:auto minmax(0,1fr) / minmax(0,1fr) 390px; height:calc(100vh - var(--head,56px)) }
+#film { grid-column:1/-1; display:flex; gap:8px; overflow-x:auto; padding:10px 20px; border-bottom:1px solid var(--line) }
+#film button { position:relative; flex:none; width:92px; padding:0; border:2px solid transparent; border-radius:7px; background:none; cursor:pointer; font-size:11px; color:var(--soft) }
+#film button[aria-current=true] { border-color:var(--red); color:var(--ink) }
+#film .thumb { display:block; height:74px; border-radius:5px; overflow:hidden; background:var(--panel) } #film img { width:100%; height:100%; object-fit:cover; object-position:top; display:block }
+#film em { font-style:normal; display:block; padding:2px 3px; overflow:hidden; line-height:1.25; height:2.7em; overflow-wrap:anywhere }
+#stage { overflow:auto; padding:16px 20px; display:flex; gap:22px; justify-content:safe center; align-items:flex-start }
+#stage figure { margin:0; flex:0 1 auto; min-width:0 } #stage figcaption { color:var(--soft); padding-bottom:6px }
+.sheet { position:relative; width:fit-content; touch-action:none; border:1px solid var(--line); border-radius:6px; overflow:hidden } .sheet.draw { cursor:crosshair }
+.sheet img { display:block; max-width:100%; max-height:calc(100vh - var(--head,56px) - 190px); user-select:none; -webkit-user-drag:none }
+.box { position:absolute; border:3px solid #e5261d; box-shadow:0 0 0 1px #fff; pointer-events:none } .box.diff { border-style:dashed }
+#panel { border-left:1px solid var(--line); background:var(--panel); overflow:auto; padding:16px 18px 60px }
+#panel h3 { margin:0; font-size:16px } #panel h3 + small { color:var(--soft) } #panel h4 { margin:26px 0 8px; font-size:14px }
+#form { margin-top:14px; display:grid; gap:9px } #boxed { font-size:13px; color:var(--soft); overflow-wrap:anywhere }
+.card { border:1px solid var(--line); border-radius:10px; padding:11px 12px; margin-top:10px; display:grid; gap:8px } .card.ready { border:2px solid var(--red) }
+.card header { all:unset; display:flex; gap:8px; align-items:baseline } .card header b { margin-right:auto } .status { font-size:12px; color:var(--soft) } .ready .status { color:var(--red); font-weight:600 }
+.note { margin:0; white-space:pre-wrap; overflow-wrap:anywhere } .note.ai { border-left:3px solid var(--steel); padding-left:9px } .note.ai::before { content:"Claude："; color:var(--soft) }
+.card details { font-size:13px } .card details button { display:block; border:0; background:none; padding:3px 0; text-align:left; cursor:pointer; text-decoration:underline; overflow-wrap:anywhere }
+.quiet { color:var(--soft); font-size:13px; margin:0 }
+#list { position:fixed; inset:0 0 0 auto; width:min(460px,100vw); z-index:9; overflow:auto; background:var(--panel); border-left:1px solid var(--line); box-shadow:-12px 0 40px #0004; padding:16px 18px 60px } #list h3 { margin:22px 0 0; font-size:14px }
+#who { border:1px solid var(--line); border-radius:10px; padding:11px 12px; display:grid; gap:8px; margin-top:14px } .dot::before { content:""; display:inline-block; width:9px; height:9px; border-radius:9px; background:var(--steel); margin-right:7px } .dot.on::before { background:#2c9a52 }
+.cmd { display:flex; gap:8px; align-items:center } .cmd code { flex:1; min-width:0; overflow-wrap:anywhere; background:var(--ground); padding:6px 8px; border-radius:6px; font-size:12px }
+#toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:20; background:var(--ink); color:var(--panel); padding:9px 16px; border-radius:9px } #toast:empty { display:none }
+@media (max-width:820px) { #work { display:block; height:auto } #panel { border-left:0; border-top:1px solid var(--line) } .sheet img { max-height:none } }
 </style>
 </head>
 <body>
 <header>
-  <h1>showmei <span lang="zh-HK">燒味</span></h1>
+  <h1>showmei <span>燒味</span></h1>
+  <button class="btn" id="back" type="button">← 全部畫面</button>
   <span id="about" role="status"></span>
-  <span class="seg" id="group" role="group" aria-label="Group screens by"></span>
-  <select id="layout" aria-label="Layout"></select>
-  <span class="seg" id="sizes" role="group" aria-label="Screen size"></span>
-  <span class="seg" id="variants" role="group" aria-label="Show"></span>
-  <input type="search" id="find" placeholder="Find a screen" aria-label="Find a screen">
-  <label class="zoom">Size <input type="range" id="zoom" min="60" max="420" step="10"></label>
+  <span class="seg" id="group" role="group" aria-label="點樣分組"></span>
+  <select id="layout" aria-label="版面"></select>
+  <select id="flow" aria-label="Flow"></select>
+  <span class="seg" id="sizes" role="group" aria-label="畫面大細"></span>
+  <span class="seg" id="variants" role="group" aria-label="顯示"></span>
+  <input type="search" id="find" placeholder="搵畫面" aria-label="搵畫面">
+  <label class="zoom">大細 <input type="range" id="zoom" min="60" max="420" step="10"></label>
+  <button class="btn" id="openlist" type="button"></button>
 </header>
 <main></main>
-<dialog aria-label="Screen"><div class="big"><div class="bar"><div><b></b><small></small></div><button data-go="-1">← Previous</button><button data-go="1">Next →</button><button data-copy>Copy ID</button><button data-close>Close</button></div><div class="stage"></div></div></dialog>
+<div id="work" hidden>
+  <nav id="film" aria-label="呢個 flow 嘅畫面"></nav>
+  <div id="stage"></div>
+  <aside id="panel" aria-label="改呢個畫面">
+    <h3></h3><small></small>
+    <div id="form">
+      <label for="ask"><b>想點改？</b></label>
+      <textarea id="ask" placeholder="例如：兩個掣疊住咗，分開啲"></textarea>
+      <div id="boxed"></div>
+      <div class="row"><button class="btn go" id="now" type="button">即刻交畀 Claude</button><button class="btn" id="later" type="button">加入清單</button><button class="btn" id="unbox" type="button">清除個框</button></div>
+    </div>
+    <div id="cards"></div>
+  </aside>
+</div>
+<aside id="list" aria-label="修改清單" hidden></aside>
+<div id="toast" role="status"></div>
 <script>
 const $ = (s) => document.querySelector(s);
-const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null)); return n; };
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
+const btn = (text, onclick, cls = "") => el("button", { type: "button", className: `btn ${cls}`, textContent: text, onclick });
 const saved = (k, d) => { try { return JSON.parse(localStorage.getItem("showmei." + k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem("showmei." + k, JSON.stringify(v));
-const ui = { group: saved("group", "flow"), layout: "", size: saved("size", null), only: saved("only", null), find: "", zoom: saved("zoom", 170) };
-let data = null, seen = "", order = [], at = 0;
+const ui = { group: saved("group", "flow"), layout: "", size: saved("size", null), only: saved("only", null), find: "", zoom: saved("zoom", 170), session: null };
+/** place: the screen being worked on. look: an order whose old and new pictures are on the stage, and which changed screen. */
+let data = null, seen = "", place = null, look = null, scroll = 0;
+const forms = saved("forms", {}), replies = {};
 
 const names = (all, ids) => all.filter((x) => !ids || ids.includes(x.id));
-const src = (shot) => `/shots/${data.capture.run}/${shot.file.split("/").map(encodeURIComponent).join("/")}`;
-const shotOf = (e, v) => data.capture?.shots[`${e.flow.id}/${e.state.id}/${v.id}/${ui.size}`];
-const shown = (e) => names(data.config.variants, e.flow.variants).filter((v) => !ui.only || v.id === ui.only);
+const url = (base, file) => `${base}/${file.split("/").map(encodeURIComponent).join("/")}`;
+const src = (shot) => url(`/shots/${data.capture.run}`, shot.file);
+const keyOf = (f, s, v, z) => `${f}/${s}/${v}/${z}`;
+const shotAt = (key) => data.capture?.shots[key];
+const shown = (flow) => names(data.config.variants, flow.variants).filter((v, _, all) => !ui.only || v.id === ui.only || !all.some((x) => x.id === ui.only));
+const flowOf = (id) => data.flows.find((f) => f.id === id);
+const stateOf = (t) => flowOf(t.flow)?.states.find((s) => s.id === t.state);
+const OPEN = ["ready", "working", "sent", "draft"], WORDS = { draft: "草稿", sent: "等 Claude 接", working: "做緊", ready: "等你批", accepted: "已收貨", undone: "已還原" };
+const opened = () => data.orders.filter((o) => OPEN.includes(o.status));
+const live = (id) => data.sessions.some((s) => s.id === id);
+const say = (text) => { $("#toast").textContent = text; clearTimeout(say.t); say.t = setTimeout(() => ($("#toast").textContent = ""), 3200); };
+const copy = (text) => navigator.clipboard.writeText(text).then(() => say("已複製"), () => say("瀏覽器唔畀複製，請自己揀字"));
+const command = (rest) => `cd '${data.root.replaceAll("'", "'\\''")}' && claude ${rest}`;
+
+async function act(body, done) {
+  try {
+    const r = await fetch("/api/orders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(await r.text());
+    const { id } = await r.json();
+    await load(); if (done) say(done);
+    return id ?? true;
+  } catch (e) { say(e.message); return null; }
+}
 
 function segments(box, items, current, pick) {
   box.hidden = items.length < 2;
-  box.replaceChildren(...items.map(([id, name]) => { const b = el("button", { type: "button", textContent: name, onclick: () => { pick(id); draw(); } }); b.setAttribute("aria-pressed", String(id === current)); return b; }));
+  box.replaceChildren(...items.map(([id, name]) => { const b = el("button", { type: "button", textContent: name, onclick: () => { pick(id); look = null; draw(); } }); b.setAttribute("aria-pressed", String(id === current)); return b; }));
+}
+
+function badge(flow, state) {
+  const mine = opened().filter((o) => o.target.flow === flow && o.target.state === state);
+  if (!mine.length) return null;
+  const first = OPEN.find((s) => mine.some((o) => o.status === s));
+  return el("span", { className: "badge", textContent: WORDS[first] });
 }
 
 function picture(e, v, size) {
-  const shot = shotOf(e, v), frame = el("span", { className: "frame" });
+  const shot = shotAt(keyOf(e.flow.id, e.state.id, v.id, size.id)), frame = el("span", { className: "frame" });
   frame.style.aspectRatio = `${size.width} / ${size.height}`;
   if (shot?.file) frame.append(el("img", { src: src(shot), loading: "lazy", decoding: "async", alt: `${e.state.name}, ${v.name}` }));
-  else frame.append(el("span", { className: "none" + (shot ? " bad" : ""), textContent: shot ? `Not reached: ${shot.problem}` : "Not captured yet" }));
-  const b = el("button", { type: "button", className: "shot", title: `${e.flow.name} · ${e.state.name} · ${v.name}`, onclick: () => open(order.indexOf(e)) }, frame);
-  return b;
+  else frame.append(el("span", { className: "none" + (shot ? " bad" : ""), textContent: shot ? `去唔到：${shot.problem}` : "未影" }));
+  return el("button", { type: "button", className: "shot", title: `${e.flow.name} · ${e.state.name} · ${v.name}`, onclick: () => go(e.flow.id, e.state.id) }, frame, badge(e.flow.id, e.state.id));
+}
+
+function go(flow, state) { scroll = place ? scroll : scrollY; location.hash = flow ? `${flow}/${state}` : ""; }
+function fromHash() {
+  const [f, s] = decodeURIComponent(location.hash.slice(1)).split("/"), was = place;
+  place = flowOf(f)?.states.some((x) => x.id === s) ? { flow: f, state: s } : null;
+  if (look && (!place || look.target.flow !== f || look.target.state !== s)) look = null;
+  draw(); if (was && !place) scrollTo(0, scroll); else if (place) $("#panel").scrollTop = 0;
 }
 
 function draw() {
+  if (!data) return;
   const { config, flows, capture } = data;
+  const flow = place && flowOf(place.flow), sizes = flow ? names(config.sizes, flow.sizes) : config.sizes;
   if (!config.sizes.some((s) => s.id === ui.size)) ui.size = config.sizes[0].id;
   if (!config.variants.some((v) => v.id === ui.only)) ui.only = null;
-  const size = config.sizes.find((s) => s.id === ui.size);
+  const size = sizes.find((s) => s.id === ui.size) ?? sizes[0];
   document.documentElement.style.setProperty("--w", ui.zoom + "px");
-  segments($("#group"), [["flow", "By flow"], ["layout", "By layout"]], ui.group, (id) => save("group", ui.group = id));
-  segments($("#sizes"), config.sizes.map((s) => [s.id, `${s.name} ${s.width}×${s.height}`]), ui.size, (id) => save("size", ui.size = id));
-  segments($("#variants"), config.variants.length < 2 ? [] : [[null, "All"], ...config.variants.map((v) => [v.id, v.name])], ui.only, (id) => save("only", ui.only = id));
-  const layouts = [...new Set(flows.flatMap((f) => f.states.map((s) => s.layout ?? "Other")))].sort();
-  $("#layout").replaceChildren(el("option", { value: "", textContent: "Every layout" }), ...layouts.map((l) => el("option", { value: l, textContent: l, selected: l === ui.layout })));
-  $("#layout").hidden = layouts.length < 2;
+  segments($("#sizes"), sizes.map((s) => [s.id, `${s.name} ${s.width}×${s.height}`]), size.id, (id) => save("size", ui.size = id));
+  segments($("#variants"), config.variants.length < 2 ? [] : [[null, "全部"], ...config.variants.map((v) => [v.id, v.name])], ui.only, (id) => save("only", ui.only = id));
+  $("main").hidden = $("#find").hidden = $(".zoom").hidden = !!place; $("#work").hidden = $("#back").hidden = $("#flow").hidden = !place;
+  const ready = opened().filter((o) => o.status === "ready").length;
+  $("#openlist").textContent = `修改清單 ${opened().length}${ready ? ` · ${ready} 張等你批` : ""}`; $("#openlist").classList.toggle("go", ready > 0);
+  document.title = `${ready ? `(${ready}) ` : ""}showmei 燒味`;
+  const shots = Object.values(capture?.shots ?? {}), bad = shots.filter((s) => s.problem).length;
+  $("#about").textContent = place ? "" : capture ? `${config.name} · ${shots.length - bad} 張${bad ? ` · ${bad} 張去唔到` : ""} · ${new Date(capture.finished * 1000).toLocaleString("zh-HK", { dateStyle: "medium", timeStyle: "short" })}` : `${config.name} · 未影過：行 showmei capture`;
+  if (place) { $("#group").hidden = $("#layout").hidden = true; drawWork(flow, size); } else drawAll(size);
+  if (!$("#list").hidden) drawList();
+  document.documentElement.style.setProperty("--head", $("body > header").offsetHeight + "px");
+}
 
-  const words = ui.find.toLowerCase().split(/\s+/).filter(Boolean);
-  const groups = new Map();
-  for (const flow of flows) if (names(config.sizes, flow.sizes).some((s) => s.id === ui.size)) for (const state of flow.states) {
-    const layout = state.layout ?? "Other";
+function drawAll(size) {
+  const { config, flows } = data;
+  segments($("#group"), [["flow", "跟 flow"], ["layout", "跟版面"]], ui.group, (id) => save("group", ui.group = id));
+  const layouts = [...new Set(flows.flatMap((f) => f.states.map((s) => s.layout ?? "其他")))].sort();
+  $("#layout").replaceChildren(el("option", { value: "", textContent: "所有版面" }), ...layouts.map((l) => el("option", { value: l, textContent: l, selected: l === ui.layout })));
+  $("#layout").hidden = layouts.length < 2;
+  const words = ui.find.toLowerCase().split(/\s+/).filter(Boolean), groups = new Map();
+  for (const flow of flows) if (names(config.sizes, flow.sizes).some((s) => s.id === size.id)) for (const state of flow.states) {
+    const layout = state.layout ?? "其他";
     if (ui.layout && layout !== ui.layout) continue;
     const text = `${flow.id} ${flow.name} ${state.id} ${state.name} ${layout}`.toLowerCase();
     if (!words.every((w) => text.includes(w))) continue;
@@ -112,47 +204,206 @@ function draw() {
     groups.get(key).push({ flow, state });
   }
   const sorted = ui.group === "layout" ? [...groups].sort((a, b) => a[0].localeCompare(b[0])) : [...groups];
-  order = sorted.flatMap(([, list]) => list);
-  $("main").replaceChildren(...sorted.map(([name, list]) => el("section", {}, el("h2", {}, name, el("small", { textContent: `${list.length} screen${list.length === 1 ? "" : "s"}` })),
+  $("main").replaceChildren(...sorted.map(([name, list]) => el("section", {}, el("h2", {}, name, el("small", { textContent: `${list.length} 個畫面` })),
     el("div", { className: "rail" }, ...list.map((e) => {
-      const vs = shown(e), n = el("div", { className: "state" }, el("div", { className: "pair" }, ...vs.map((v) => picture(e, v, size))),
+      const vs = shown(e.flow), n = el("div", { className: "state" }, el("div", { className: "pair" }, ...vs.map((v) => picture(e, v, size))),
         el("div", { className: "cap" }, el("b", { textContent: e.state.name, title: e.state.name }), el("span", { textContent: ui.group === "layout" ? e.flow.name : e.state.layout ?? "" })));
       n.style.setProperty("--n", vs.length); return n;
     })))));
-  if (!order.length) $("main").append(el("p", { id: "empty", textContent: flows.length ? "No screen matches. Clear the search or choose every layout." : "This project has no flows yet. Add one in .showmei/flows/." }));
-  const shots = Object.values(capture?.shots ?? {}), bad = shots.filter((s) => s.problem).length;
-  $("#about").textContent = capture ? `${config.name} · ${shots.length - bad} pictures${bad ? `, ${bad} not reached` : ""} · ${new Date(capture.finished * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : `${config.name} · nothing captured yet: run showmei capture`;
+  if (!sorted.length) $("main").append(el("p", { id: "empty", textContent: flows.length ? "搵唔到。清除搜尋，或者揀返所有版面。" : "未有 flow。喺 .showmei/flows/ 加一個。" }));
 }
 
-function open(i) {
-  at = (i + order.length) % order.length;
-  const e = order[at];
-  $("dialog b").textContent = `${e.flow.name} · ${e.state.name}`; $("dialog small").textContent = `${e.flow.id}/${e.state.id}`;
-  $(".stage").replaceChildren(...shown(e).map((v) => { const s = shotOf(e, v); return el("figure", {}, s?.file ? el("img", { src: src(s), alt: `${e.state.name}, ${v.name}` }) : el("p", { className: "bad", textContent: s?.problem ?? "Not captured yet" }), el("figcaption", { textContent: v.name })); }));
-  $(".stage").style.setProperty("--n", shown(e).length); $(".stage").style.setProperty("--h", data.config.sizes.find((x) => x.id === ui.size).height + "px");
-  if (!$("dialog").open) $("dialog").showModal();
+const formKey = () => `${data.root}|${place.flow}/${place.state}`;
+const form = () => (forms[formKey()] ??= { text: "", area: null });
+const keep = () => { for (const k in forms) if (!forms[k].text && !forms[k].area) delete forms[k]; save("forms", forms); };
+const boxEl = (a, cls = "") => { const b = el("span", { className: `box ${cls}` }); Object.assign(b.style, { left: a[0] * 100 + "%", top: a[1] * 100 + "%", width: a[2] * 100 + "%", height: a[3] * 100 + "%" }); return b; };
+
+function drawWork(flow, size) {
+  const state = flow.states.find((s) => s.id === place.state), vs = shown(flow);
+  $("#flow").replaceChildren(...data.flows.map((f) => el("option", { value: f.id, textContent: f.name, selected: f === flow })));
+  const film = $("#film"), left = film.dataset.flow === flow.id ? film.scrollLeft : 0;
+  film.replaceChildren(...flow.states.map((s) => {
+    const shot = shotAt(keyOf(flow.id, s.id, vs[0].id, size.id)), b = el("button", { type: "button", title: s.name, onclick: () => go(flow.id, s.id) }, el("span", { className: "thumb" }, shot?.file && el("img", { src: src(shot), loading: "lazy", alt: "" })), el("em", { textContent: s.name }), badge(flow.id, s.id));
+    b.setAttribute("aria-current", String(s === state)); return b;
+  }));
+  film.dataset.flow = flow.id; film.scrollLeft = left;
+  if (film.dataset.at !== `${flow.id}/${state.id}`) { film.dataset.at = `${flow.id}/${state.id}`; film.querySelector("[aria-current=true]").scrollIntoView({ block: "nearest", inline: "center" }); }
+  $("#panel h3").textContent = state.name; $("#panel h3 + small").textContent = `${flow.name} · ${flow.id}/${state.id}`;
+  if (document.activeElement !== $("#ask")) $("#ask").value = form().text;
+  drawStage(flow, state, vs, size); drawBoxed(); drawCards();
 }
-$("dialog").addEventListener("click", (ev) => {
-  const b = ev.target.closest("button");
-  if (ev.target === $("dialog") || b?.dataset.close != null) $("dialog").close();
-  else if (b?.dataset.go) open(at + Number(b.dataset.go));
-  else if (b?.dataset.copy != null) navigator.clipboard.writeText($("dialog small").textContent).then(() => { b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy ID"), 1200); });
-});
-$("dialog").addEventListener("keydown", (ev) => { if (ev.key === "ArrowRight") open(at + 1); if (ev.key === "ArrowLeft") open(at - 1); });
+
+function drawStage(flow, state, vs, size) {
+  const order = look && data.orders.find((o) => o.id === look.id);
+  if (order) {
+    const key = look.key, change = order.changes.find((c) => c.key === key), shot = shotAt(key), file = shot?.file;
+    const side = (name, address) => el("figure", {}, el("figcaption", { textContent: name }), el("div", { className: "sheet" }, el("img", { src: address, alt: `${name} ${key}` }), change && boxEl(change.area, "diff")));
+    $("#stage").replaceChildren(...(file ? [side("改之前", url(`/before/${order.id}`, file)), side("改之後", src(shot))] : [el("p", { className: "bad", textContent: shot?.problem ?? "冇相" })]));
+    return;
+  }
+  // A picture that is being drawn on stays where it is.
+  if (drawStage.busy) return;
+  $("#stage").replaceChildren(...vs.map((v) => {
+    const key = keyOf(flow.id, state.id, v.id, size.id), shot = shotAt(key), area = form().area;
+    if (!shot?.file) return el("figure", {}, el("figcaption", { textContent: v.name }), el("p", { className: "bad", textContent: shot ? `去唔到：${shot.problem}` : "未影" }));
+    const sheet = el("div", { className: "sheet draw" }, el("img", { src: src(shot), alt: `${state.name}, ${v.name}`, draggable: false }), area?.key === key && boxEl(area.at));
+    sheet.onpointerdown = (ev) => {
+      if (ev.button) return;
+      ev.preventDefault(); sheet.setPointerCapture(ev.pointerId); drawStage.busy = true;
+      const r = sheet.getBoundingClientRect(), at = (e) => [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))], a = at(ev);
+      document.querySelectorAll("#stage .box").forEach((b) => b.remove());
+      let now = null, box = null;
+      sheet.onpointermove = (e) => { const b = at(e); now = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])]; box?.remove(); sheet.append(box = boxEl(now)); };
+      sheet.onpointerup = sheet.onpointercancel = async () => {
+        sheet.onpointermove = sheet.onpointerup = sheet.onpointercancel = null; drawStage.busy = false;
+        // A click without a drag clears the box.
+        const f = form(); f.area = now && now[2] > 0.01 && now[3] > 0.005 ? { key, at: now, things: [] } : null; keep(); draw();
+        if (!f.area) return;
+        const mine = f.area; mine.things = await inside(shot, now); keep(); if (form().area === mine) drawBoxed();
+        $("#ask").focus();
+      };
+    };
+    return el("figure", {}, el("figcaption", { textContent: v.name }), sheet);
+  }));
+}
+
+/** The page's own names for what is in the box, so the AI finds the code without guessing. */
+async function inside(shot, [x, y, w, h]) {
+  const all = await fetch(src(shot).replace(/webp$/, "json")).then((r) => (r.ok ? r.json() : []), () => []);
+  const part = ({ at: [a, b, c, d] }) => Math.max(0, Math.min(x + w, a + c) - Math.max(x, a)) * Math.max(0, Math.min(y + h, b + d) - Math.max(y, b));
+  let hit = all.filter((t) => part(t) > 0.5 * t.at[2] * t.at[3]);
+  if (!hit.length) hit = all.filter((t) => part(t) > 0.5 * w * h).sort((p, q) => p.at[2] * p.at[3] - q.at[2] * q.at[3]).slice(0, 2);
+  return hit.slice(0, 25).map((t) => ({ text: t.text, line: `${t.name}${t.text ? ` "${t.text}"` : ""}` }));
+}
+
+function drawBoxed() {
+  const a = form().area, words = [...new Set(a?.things.map((t) => t.text || "圖") ?? [])];
+  $("#boxed").textContent = !a ? "喺圖上面拖個框，指住要改嘅位。冇框就當成個畫面。" : words.length ? `框住：${words.slice(0, 6).join("、")}${words.length > 6 ? `，仲有 ${words.length - 6} 樣` : ""}` : "已經框咗。";
+  $("#unbox").hidden = !a; $("#now").disabled = $("#later").disabled = !$("#ask").value.trim();
+}
+
+/** The picture with the red box drawn on it. */
+async function marked(shot, area) {
+  const img = new Image(); img.src = src(shot); await img.decode();
+  const c = el("canvas", { width: img.naturalWidth, height: img.naturalHeight }), g = c.getContext("2d"); g.drawImage(img, 0, 0);
+  if (area) { g.strokeStyle = "#e5261d"; g.lineWidth = Math.max(3, c.width / 200); g.strokeRect(area[0] * c.width, area[1] * c.height, area[2] * c.width, area[3] * c.height); }
+  return c.toDataURL("image/jpeg", 0.88).split(",")[1];
+}
+
+async function submit(now) {
+  const f = form(), text = $("#ask").value.trim(), flow = flowOf(place.flow); if (!text) return;
+  const sizes = names(data.config.sizes, flow.sizes), size = sizes.find((s) => s.id === ui.size) ?? sizes[0];
+  const [, , variant, z] = (f.area?.key ?? keyOf(place.flow, place.state, shown(flow)[0].id, size.id)).split("/");
+  const shot = shotAt(keyOf(place.flow, place.state, variant, z)), target = { ...place, variant, size: z, area: f.area?.at ?? null, things: f.area?.things.map((t) => t.line) ?? [] };
+  $("#now").disabled = $("#later").disabled = true;
+  const id = await act({ do: "add", target, text, picture: shot?.file ? await marked(shot, f.area?.at) : null });
+  if (!id) return drawBoxed();
+  f.text = ""; f.area = null; keep(); $("#ask").value = "";
+  if (now) await send(id); else say("已加入清單");
+  draw();
+}
+async function send(id, session = live(ui.session) ? ui.session : null) {
+  const waiting = data.sessions.some((s) => s.waiting && (!session || s.id === session));
+  if (await act({ do: "send", id, session }, waiting ? "已交畀 Claude" : "已排隊，等 Claude 接") && !data.sessions.length) { $("#list").hidden = false; drawList(); }
+}
+
+function show(o, key = keyOf(o.target.flow, o.target.state, o.target.variant, o.target.size)) {
+  const [flow, state, , size] = key.split("/");
+  look = { id: o.id, key, target: { flow, state } }; ui.size = size; $("#list").hidden = true;
+  if (place?.flow === flow && place?.state === state) draw(); else go(flow, state);
+}
+
+function card(o, inList) {
+  const t = o.target, own = keyOf(t.flow, t.state, t.variant, t.size), lost = o.session && !live(o.session) && ["sent", "working"].includes(o.status);
+  const others = o.changes.filter((c) => c.key !== own), label = (key) => { const [f, s, v, z] = key.split("/"); return `${flowOf(f)?.name ?? f} · ${stateOf({ flow: f, state: s })?.name ?? s} · ${v} · ${z}`; };
+  const n = el("article", { className: `card ${o.status}` },
+    el("header", {}, el("b", { textContent: `#${o.id} ${inList ? stateOf(t)?.name ?? t.state : ""}` }), el("span", { className: "status", textContent: (o.undo && o.status !== "undone" ? "還原：" : "") + WORDS[o.status] + (o.session ? ` · ${o.session.slice(0, 8)}` : "") })),
+    ...(inList ? [o.notes[0], ...(o.notes.length > 1 ? [o.notes.at(-1)] : [])] : o.notes).map((x) => el("p", { className: `note ${x.who}`, textContent: x.text })));
+  if (o.status === "ready") {
+    if (o.checked === "none") n.append(el("p", { className: "quiet", textContent: "Claude 冇改到畫面，睇佢寫咩。" }));
+    else {
+      n.append(el("p", { className: "quiet", textContent: `${o.changes.length} 個畫面有變${o.changes.some((c) => c.key === own) ? "" : "，但你指住嗰個睇落一樣"}。${o.checked === "flow" ? "淨係重新影咗呢個 flow。" : "全部 flow 都重新影咗。"}` }));
+      if (o.broken.length) n.append(el("p", { className: "bad note", textContent: `${o.broken.length} 個畫面而家去唔到：${o.broken[0]}` }));
+      n.append(el("div", { className: "row" }, btn("睇新舊", () => show(o))));
+      if (others.length) n.append(el("details", { open: false }, el("summary", { textContent: `另外 ${others.length} 個畫面都變咗` }), ...others.map((c) => el("button", { type: "button", textContent: label(c.key), onclick: () => show(o, c.key) }))));
+    }
+    const again = el("textarea", { value: replies[o.id] ?? "", placeholder: "仲有咩要改？", oninput: (e) => { replies[o.id] = e.target.value; } });
+    again.style.minHeight = "54px"; again.setAttribute("aria-label", `再改 #${o.id}`);
+    n.append(el("div", { className: "row" }, btn("收貨", () => { look = null; act({ do: "accept", id: o.id }, "收咗貨"); }, "go"), o.commits.length > 0 && !o.undo && btn("還原", () => { look = null; act({ do: "undo", id: o.id }, "叫咗 Claude 還原"); })), again,
+      el("div", { className: "row" }, btn("再改", async () => { if (!again.value.trim()) return again.focus(); if (await act({ do: "redo", id: o.id, text: again.value }, "交返畀同一個 Claude")) { delete replies[o.id]; look = null; draw(); } })));
+  }
+  if (lost) n.append(el("p", { className: "quiet", textContent: "呢張單跟開嘅 Claude session 閂咗。開返佢：" }), cmd(command(`--resume ${o.session} "開工"`)));
+  const row = el("div", { className: "row" }, inList && !look && btn("去呢個畫面", () => { $("#list").hidden = true; ui.size = t.size; go(t.flow, t.state); }),
+    o.status === "draft" && btn("交畀 Claude", () => send(o.id), "go"), lost && btn("畀第二個 session 做", () => act({ do: "send", id: o.id, session: null })),
+    (o.status === "draft" || (o.status === "sent" && !o.commits.length)) && btn("刪除", () => act({ do: "delete", id: o.id }, "刪咗")));
+  if (row.childNodes.length) n.append(row);
+  return n;
+}
+const cmd = (text) => el("div", { className: "cmd" }, el("code", { textContent: text }), btn("複製", () => copy(text)));
+
+/** Leaves cards alone while the owner types in one. */
+const typing = (box) => box.contains(document.activeElement) && document.activeElement.matches("textarea") && document.activeElement.value;
+function drawCards() {
+  if (typing($("#cards"))) return;
+  const mine = data.orders.filter((o) => o.target.flow === place.flow && o.target.state === place.state), extra = look && data.orders.find((o) => o.id === look.id && !mine.includes(o));
+  const all = [...(extra ? [extra] : []), ...mine].sort((a, b) => (OPEN.indexOf(a.status) + 9) % 9 - (OPEN.indexOf(b.status) + 9) % 9 || b.id - a.id);
+  $("#cards").replaceChildren(...(all.length ? [el("h4", { textContent: "呢個畫面嘅單" })] : []), look && btn("← 返去畫框", () => { look = null; draw(); }) || "", ...all.map((o) => card(o, o === extra)));
+}
+
+function who() {
+  const { sessions } = data, waiting = sessions.filter((s) => s.waiting), box = el("div", { id: "who" });
+  if (!live(ui.session)) ui.session = null;
+  if (!sessions.length) box.append(el("b", { className: "dot", textContent: "未有 Claude 連住" }), el("p", { className: "quiet", textContent: "喺 terminal 貼呢句，之後留喺呢版就得：" }), cmd(command('"開工"')));
+  for (const s of sessions) {
+    const busy = data.orders.find((o) => o.status === "working" && o.session === s.id);
+    box.append(el("b", { className: "dot" + (s.waiting || busy ? " on" : ""), textContent: `Claude ${s.id.slice(0, 8)} · ${busy ? `做緊 #${busy.id}` : s.waiting ? "等緊單" : "連住，但未等單：同佢講「開工」"}` }));
+    if (s.resumable) box.append(el("div", { className: "cmd" }, el("code", { textContent: s.id }), btn("複製 ID", () => copy(s.id))));
+  }
+  if (sessions.length > 1) box.append(el("label", {}, "新單交畀 ", el("select", { onchange: (e) => { ui.session = e.target.value || null; } }, el("option", { value: "", textContent: "邊個得閒就邊個" }), ...sessions.map((s) => el("option", { value: s.id, textContent: s.id.slice(0, 8), selected: s.id === ui.session })))));
+  return box;
+}
+
+function drawList() {
+  if (typing($("#list"))) return;
+  const drafts = data.orders.filter((o) => o.status === "draft"), past = data.orders.filter((o) => !OPEN.includes(o.status)).reverse(), was = $("#list").scrollTop, more = $("#list details.past")?.open;
+  $("#list").replaceChildren(el("div", { className: "row" }, el("h2", { textContent: "修改清單", style: "margin:0 auto 0 0" }), btn("關閉", () => { $("#list").hidden = true; })), who(),
+    ...OPEN.flatMap((s) => { const some = data.orders.filter((o) => o.status === s); return some.length ? [el("h3", { textContent: `${WORDS[s]} ${some.length}` }), s === "draft" && some.length > 1 && btn(`全部交畀 Claude（${some.length}）`, async () => { for (const o of drafts) await send(o.id); }, "go"), ...some.map((o) => card(o, true))].filter(Boolean) : []; }),
+    opened().length ? "" : el("p", { className: "quiet", textContent: "未有單。揀個畫面，拖個框，寫想點改。", style: "margin-top:20px" }),
+    past.length ? el("details", { className: "past", open: !!more, style: "margin-top:22px" }, el("summary", { textContent: `做完 ${past.length}` }), ...past.map((o) => card(o, true))) : "");
+  $("#list").scrollTop = was;
+}
+
+$("#back").onclick = () => go();
+$("#flow").onchange = (ev) => { const f = flowOf(ev.target.value); go(f.id, f.states[0].id); };
+$("#openlist").onclick = () => { $("#list").hidden = !$("#list").hidden; if (!$("#list").hidden) drawList(); };
+$("#ask").oninput = (ev) => { form().text = ev.target.value; keep(); drawBoxed(); };
+$("#ask").onkeydown = (ev) => { if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) submit(true); };
+$("#now").onclick = () => submit(true); $("#later").onclick = () => submit(false);
+$("#unbox").onclick = () => { form().area = null; keep(); draw(); };
 $("#layout").onchange = (ev) => { ui.layout = ev.target.value; draw(); };
 $("#find").oninput = (ev) => { ui.find = ev.target.value; draw(); };
 $("#zoom").value = ui.zoom;
 $("#zoom").oninput = (ev) => { save("zoom", ui.zoom = Number(ev.target.value)); document.documentElement.style.setProperty("--w", ui.zoom + "px"); };
+addEventListener("hashchange", fromHash);
+addEventListener("resize", () => document.documentElement.style.setProperty("--head", $("body > header").offsetHeight + "px"));
+addEventListener("keydown", (ev) => {
+  if (ev.target.matches("textarea, input, select") || !place) return;
+  if (ev.key === "Escape") return $("#list").hidden ? go() : void ($("#list").hidden = true);
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[ev.key]; if (!step) return;
+  const all = flowOf(place.flow).states, next = all[all.findIndex((s) => s.id === place.state) + step];
+  if (next) { ev.preventDefault(); look = null; go(place.flow, next.id); }
+});
 
 async function load() {
   try {
     const r = await fetch("/api/board"), text = await r.text();
     if (!r.ok) throw new Error(text);
-    if (text !== seen) { seen = text; data = JSON.parse(text); if (!$("dialog").open) draw(); }
-  } catch (e) { seen = ""; $("#about").textContent = e instanceof TypeError ? "The board has stopped. Run showmei serve again." : e.message; }
+    // The time a session was last seen changes every second; the page need not.
+    const same = text.replace(/"seen":\d+/g, "");
+    if (same !== seen) { const first = !data; seen = same; data = JSON.parse(text); if (first) fromHash(); else draw(); }
+  } catch (e) { seen = ""; $("#about").textContent = e instanceof TypeError ? "塊板停咗。開返 Claude，或者行 showmei serve。" : e.message; }
 }
-$("dialog").addEventListener("close", () => data && draw());
-load(); setInterval(load, 3000);
+load(); setInterval(load, 1500);
 </script>
 </body>
 </html>

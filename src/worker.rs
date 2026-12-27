@@ -39,7 +39,8 @@ pub async fn install() -> Result<PathBuf> {
         std::fs::write(dir.join(name), text)?;
     }
     if !(lock_same && dir.join("node_modules/playwright").is_dir()) {
-        println!("Installing the web worker in {}", dir.display());
+        // On standard error: under `showmei mcp`, standard output belongs to the protocol.
+        eprintln!("Installing the web worker in {}", dir.display());
         let status = Command::new("npm").args(["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"]).current_dir(&dir).stdout(Stdio::null()).status().await;
         ensure!(status.context("npm did not start. showmei needs Node 22 or later")?.success(), "npm could not install the web worker");
     }

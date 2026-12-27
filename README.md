@@ -27,6 +27,26 @@ showmei serve            # http://localhost:4888
 
 `showmei capture --flow <id>` captures one flow and keeps the other pictures. The command fails if a state could not be reached, and says which step stopped it.
 
+## Change a screen
+
+Connect Claude Code once, with a `.mcp.json` in your app:
+
+```json
+{ "mcpServers": { "showmei": { "command": "showmei", "args": ["mcp"], "timeout": 100000000 } } }
+```
+
+Then, in your app's folder, run `claude "開工"`. The board comes with it at http://localhost:4888, and you can stay there:
+
+1. Open a screen, drag a box, write what to change, and press 即刻交畀 Claude.
+2. Claude takes the order, changes the code and commits it. showmei photographs the screens again.
+3. Look at old and new, with every other screen that changed. Then 收貨 (accept), 再改 (another round) or 還原 (revert its commits).
+
+Claude's `next_order` call stays open until you send something, so you say 開工 once. Waiting costs nothing.
+
+**Sessions.** An order stays with the session that took it, so another round goes to the Claude that remembers the first. The board shows each session's id. If that session is closed, the board gives the `claude --resume` command, or lets another session take over. After `/clear`, showmei still knows the id from when the session started.
+
+Your app must be running when an order is finished. Another MCP client can work too, but showmei then has no session id to resume.
+
 How to describe your screens: [docs/format.md](docs/format.md). A small example is in `examples/hello`.
 
 **Only capture projects you trust.** Like a Makefile, a project can run commands: `session` runs in your shell.
@@ -37,6 +57,7 @@ How to describe your screens: [docs/format.md](docs/format.md). A small example 
 |---|---|---|
 | Your flows and settings | `.showmei/` in your app; keep it in git | by hand |
 | Pictures | `~/.showmei/captures` | `showmei clean` |
+| Orders, and the old pictures of open ones | `~/.showmei/orders` | by hand; `clean` keeps them |
 | Web worker (Playwright, exact version) | `~/.showmei/worker` | `showmei clean --all` |
 | Chromium | Playwright's shared folder; `showmei doctor` shows it | `npx playwright uninstall` |
 
@@ -46,7 +67,7 @@ Set `SHOWMEI_HOME` to use another folder than `~/.showmei`. `showmei doctor` lis
 
 | Part | Written in | Job |
 |---|---|---|
-| `src/` | Rust | Commands, projects, storage, the board's server |
+| `src/` | Rust | Commands, projects, storage, orders, the board's server, the MCP server |
 | `worker/web.mjs` | JavaScript, Playwright | Plays flows in Chromium and takes the pictures |
 | `board/index.html` | One page, no build step | The board |
 
@@ -60,6 +81,5 @@ cargo test && cargo clippy --all-targets
 
 ## Not built yet
 
-1. **Orders:** mark a screen, write what to change, and let an AI agent collect it over MCP and return it for approval.
-2. Compare with the last approved pictures.
-3. A Mac app worker.
+1. An AI session that explores an app and writes its flows.
+2. A Mac app worker.

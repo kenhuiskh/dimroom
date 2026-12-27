@@ -1,5 +1,7 @@
 mod capture;
 mod home;
+mod mcp;
+mod orders;
 mod project;
 mod serve;
 mod store;
@@ -45,6 +47,12 @@ enum Cmd {
         #[arg(long, default_value_t = 4888)]
         port: u16,
     },
+    /// Let an AI session take orders from the board. Claude Code starts this itself: see the README
+    Mcp {
+        /// Also show the board here when nothing else uses the port
+        #[arg(long, default_value_t = 4888)]
+        port: u16,
+    },
     /// List what is installed, where it is and how big it is
     Doctor,
     /// Delete all captures; they can be made again
@@ -72,11 +80,20 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Setup => worker::setup().await?,
         Cmd::Init => println!("Added {}. Set baseUrl in showmei.json, then add flows.", project::init(&here)?.display()),
         Cmd::Capture { flows, jobs, url } => {
-            if capture::run(&Project::find(&here)?, capture::Options { flows, jobs, url }).await? > 0 {
+            let r = capture::run(&Project::find(&here)?, capture::Options { flows, jobs, url }).await?;
+            println!("Captured {} of {} screens in {:.1} s ({})", r.taken, r.total, r.took_ms as f64 / 1000.0, home::human(r.bytes));
+            for (key, problem) in &r.failed {
+                println!("  {key}: {problem}");
+            }
+            if !r.failed.is_empty() {
                 return Ok(ExitCode::FAILURE);
             }
         }
         Cmd::Serve { port } => serve::run(&Project::find(&here)?, port).await?,
+        Cmd::Mcp { port } => {
+            let start = std::env::var_os("CLAUDE_PROJECT_DIR").filter(|_| cli.project.is_none()).map_or(here, PathBuf::from);
+            mcp::run(Project::find(&start)?, port).await?;
+        }
         Cmd::Doctor => doctor(&here).await?,
         Cmd::Clean { all } => clean(all)?,
     }
@@ -90,6 +107,7 @@ async fn doctor(here: &std::path::Path) -> Result<()> {
     let node = tokio::process::Command::new("node").arg("--version").output().await;
     row("Node", node.map_or("missing: install Node 22 or later".into(), |o| String::from_utf8_lossy(&o.stdout).trim().to_string()));
     row("Captures", folder(home::captures_dir()?));
+    row("Orders", folder(home::orders_dir()?));
     row("Web worker", folder(home::worker_dir()?));
     if worker::installed()? {
         let b = worker::browser().await?;
@@ -107,7 +125,7 @@ async fn doctor(here: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-/// Only ever removes the two folders showmei makes itself.
+/// Only ever removes the two folders that can be made again. Orders stay.
 fn clean(all: bool) -> Result<()> {
     let mut dirs = vec![home::captures_dir()?];
     if all {

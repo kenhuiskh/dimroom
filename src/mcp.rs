@@ -1,0 +1,273 @@
+//! The side Claude Code (or another MCP client) talks to: JSON-RPC, one message per line, on standard input and output.
+//! The session asks for its next order and the call stays open until the owner sends one, so nobody has to switch windows.
+use crate::orders::{self, Check, Desk, Order, Session};
+use crate::project::{Project, Step};
+use crate::{capture, serve, store};
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::task::AbortHandle;
+
+const INSTRUCTIONS: &str = "showmei is a board with a picture of every screen of this app. Its owner marks screens there and sends you orders. \
+When the owner says 開工, 做單, \"start work\" or similar, call next_order. It stays open, for hours if need be, until an order arrives: that is normal, so do not poll it or call it twice. \
+If it moves to the background, end your turn; the order wakes you. Do the order, call finish_order, then call next_order again, until the owner tells you to stop. \
+The owner is looking at the board, not at this chat: put anything they must know in finish_order's note, in the language they wrote in.";
+
+struct Server {
+    project: Project,
+    desk: Desk,
+    session: String,
+    resumable: bool,
+    waiting: AtomicBool,
+    /// Only the newest next_order call may take an order.
+    newest: AtomicU64,
+    out: UnboundedSender<Value>,
+}
+
+/// Lowers the waiting flag when a call ends or is cancelled.
+struct Waiting<'a>(&'a Server, u64);
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        if self.0.newest.load(Ordering::SeqCst) == self.1 {
+            self.0.waiting.store(false, Ordering::SeqCst);
+        }
+    }
+}
+
+pub async fn run(project: Project, port: u16) -> Result<()> {
+    let desk = Desk::open(&project)?;
+    let known = std::env::var("CLAUDE_CODE_SESSION_ID").ok().filter(|s| !s.is_empty());
+    let (out, mut lines) = unbounded_channel::<Value>();
+    let server = Arc::new(Server {
+        resumable: known.is_some(),
+        session: known.unwrap_or_else(|| format!("no-id-{}", std::process::id())),
+        project, desk, out,
+        waiting: AtomicBool::new(false),
+        newest: AtomicU64::new(0),
+    });
+    let writer = tokio::spawn(async move {
+        let mut stdout = tokio::io::stdout();
+        while let Some(message) = lines.recv().await {
+            if stdout.write_all(format!("{message}\n").as_bytes()).await.is_err() || stdout.flush().await.is_err() {
+                break;
+            }
+        }
+    });
+    let s = server.clone();
+    let alive = tokio::spawn(async move {
+        loop {
+            let _ = s.desk.here(&Session { id: s.session.clone(), resumable: s.resumable, waiting: s.waiting.load(Ordering::SeqCst), seen: orders::now() });
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    });
+    // The board comes with the session. When another program already shows one, this waits to take over.
+    let root = server.project.root.clone();
+    let board = tokio::spawn(async move {
+        loop {
+            if let Ok(listener) = tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+                let _ = serve::on(listener, root.clone()).await;
+            }
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        }
+    });
+
+    let calls: Arc<Mutex<HashMap<String, AbortHandle>>> = Arc::default();
+    let mut input = BufReader::new(tokio::io::stdin()).lines();
+    while let Some(line) = input.next_line().await? {
+        let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
+        let method = message["method"].as_str().unwrap_or_default().to_string();
+        let Some(id) = message.get("id").cloned() else {
+            if method == "notifications/cancelled" && let Some(call) = calls.lock().unwrap().remove(&message["params"]["requestId"].to_string()) {
+                call.abort();
+            }
+            continue;
+        };
+        let (s, all, key) = (server.clone(), calls.clone(), id.to_string());
+        let params = message["params"].clone();
+        let mut held = calls.lock().unwrap();
+        let task = tokio::spawn(async move {
+            let answer = s.answer(&method, &params).await;
+            all.lock().unwrap().remove(&id.to_string());
+            let _ = s.out.send(match answer {
+                Some(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+                None => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("showmei does not have {method}") } }),
+            });
+        });
+        held.insert(key, task.abort_handle());
+    }
+    // Standard input closed: the session ended.
+    alive.abort();
+    board.abort();
+    writer.abort();
+    server.desk.gone(&server.session);
+    Ok(())
+}
+
+impl Server {
+    async fn answer(&self, method: &str, params: &Value) -> Option<Value> {
+        Some(match method {
+            "initialize" => {
+                let asked = params["protocolVersion"].as_str().unwrap_or_default();
+                let version = if ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"].contains(&asked) { asked } else { "2025-11-25" };
+                json!({ "protocolVersion": version, "capabilities": { "tools": {} }, "instructions": INSTRUCTIONS,
+                    "serverInfo": { "name": "showmei", "version": env!("CARGO_PKG_VERSION") } })
+            }
+            "ping" => json!({}),
+            "tools/list" => tools(),
+            "tools/call" => {
+                let args = &params["arguments"];
+                let result = match params["name"].as_str().unwrap_or_default() {
+                    "next_order" => self.next(&params["_meta"]["progressToken"]).await,
+                    "finish_order" => self.finish(args).await,
+                    other => Err(anyhow::anyhow!("showmei has no tool \"{other}\"")),
+                };
+                match result {
+                    Ok(content) => json!({ "content": content }),
+                    Err(e) => json!({ "content": [{ "type": "text", "text": format!("{e:#}") }], "isError": true }),
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    async fn next(&self, progress: &Value) -> Result<Vec<Value>> {
+        let call = self.newest.fetch_add(1, Ordering::SeqCst) + 1;
+        self.waiting.store(true, Ordering::SeqCst);
+        let _waiting = Waiting(self, call);
+        for tick in 1_u64.. {
+            if self.newest.load(Ordering::SeqCst) != call {
+                bail!("a newer next_order call is waiting in place of this one. Nothing to do here.");
+            }
+            if let Some(order) = self.desk.take(&self.session)? {
+                return Ok(self.describe(&order));
+            }
+            // Says "still here", so the client does not give up on a quiet call.
+            if tick % 120 == 0 && !progress.is_null() {
+                let _ = self.out.send(json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": { "progressToken": progress, "progress": tick / 2, "message": "waiting for an order" } }));
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        unreachable!()
+    }
+
+    fn describe(&self, order: &Order) -> Vec<Value> {
+        use base64::Engine;
+        let text = brief(&self.project, order, &self.desk);
+        let mut content = vec![json!({ "type": "text", "text": text })];
+        if let Ok(bytes) = std::fs::read(self.desk.marked(order.id)) {
+            content.push(json!({ "type": "image", "mimeType": "image/jpeg", "data": base64::engine::general_purpose::STANDARD.encode(bytes) }));
+        }
+        content
+    }
+
+    async fn finish(&self, args: &Value) -> Result<Vec<Value>> {
+        let id = args["id"].as_u64().context("id is missing")? as u32;
+        let note = args["note"].as_str().filter(|n| !n.trim().is_empty()).context("note is missing")?;
+        let check = args["check"].as_str().unwrap_or("flow");
+        let commits: Vec<String> = args["commits"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(Into::into)).collect();
+        let order = self.desk.working(id, &self.session)?;
+        // Flows may have been repaired during the order, so read them again.
+        let project = Project::open(&self.project.root)?;
+        let flows = match check {
+            "none" => {
+                self.desk.finish(id, &self.session, note, commits, Check { what: check.into(), changes: vec![], broken: vec![] })?;
+                return Ok(said("The owner has your note. Now call next_order again."));
+            }
+            "all" => vec![],
+            "flow" => vec![order.target.flow.clone()],
+            other => bail!("check must be flow, all or none, not \"{other}\""),
+        };
+        let report = capture::run(&project, capture::Options { flows: flows.clone(), jobs: 6, url: None }).await.context("the order is not finished yet, because the screens could not be photographed")?;
+        let captures = project.captures()?;
+        let desk = self.desk.clone();
+        let changes = tokio::task::spawn_blocking(move || {
+            let (Some(before), Some(after)) = (desk.before_manifest(id), store::load(&captures)) else { return vec![] };
+            let keys = after.shots.keys().filter(|k| flows.is_empty() || flows.iter().any(|f| k.split('/').next() == Some(f))).cloned().collect();
+            orders::compare((&desk.before(id), &before), (&captures.join(&after.run), &after), keys)
+        }).await?;
+        let same = !changes.iter().any(|c| c.key == order.target.key());
+        let broken: Vec<_> = report.failed.iter().map(|(k, p)| format!("{k}: {p}")).collect();
+        let mut text = format!("Photographed {} screens. {} look different from before the order.\n", report.taken, changes.len());
+        for c in changes.iter().take(30) {
+            text += &format!("  {}\n", c.key);
+        }
+        if same && !order.undo {
+            text += "The marked screen itself looks the same as before. If that is not what the owner wants, you can tell them in the next round.\n";
+        }
+        for b in broken.iter().take(10) {
+            text += &format!("Not reached: {b}\n");
+        }
+        self.desk.finish(id, &self.session, note, commits, Check { what: check.into(), changes, broken })?;
+        text += "The owner now sees the old and new pictures. Call next_order again.";
+        Ok(said(&text))
+    }
+}
+
+fn said(text: &str) -> Vec<Value> {
+    vec![json!({ "type": "text", "text": text })]
+}
+
+fn brief(project: &Project, order: &Order, desk: &Desk) -> String {
+    let t = &order.target;
+    let mut s = format!("ORDER {}\n", order.id);
+    if order.undo {
+        s += &format!("The owner does not want this change. Take back these commits with git revert, newest first: {}\n", order.commits.join(", "));
+    } else if order.commits.is_empty() && order.notes.len() == 1 {
+        s += &format!("The owner asks: {}\n", order.notes[0].text);
+    } else {
+        s += "Another round. So far:\n";
+        for n in &order.notes {
+            s += &format!("  {}: {}\n", if n.who == "you" { "owner" } else { "you" }, n.text);
+        }
+        s += "Do the owner's last message.\n";
+        if !order.commits.is_empty() {
+            s += &format!("Your commits for it: {}\n", order.commits.join(", "));
+        }
+    }
+    let flow = project.flows.iter().find(|f| f.id == t.flow);
+    let state = flow.and_then(|f| f.states.iter().find(|x| x.id == t.state));
+    let size = project.config.sizes.iter().find(|x| x.id == t.size);
+    s += "\nSCREEN\n";
+    if let (Some(f), Some(st), Some(z)) = (flow, state, size) {
+        s += &format!("  {} / {}, {}, {} {}x{}\n", f.name, st.name, t.variant, z.name, z.width, z.height);
+        s += &format!("  Address: {}{}\n", project.config.base_url, f.route);
+        if let Some(a) = t.area {
+            let px = |v: f64, of: u32| (v * f64::from(of)).round();
+            s += &format!("  Marked with a red box: x {}, y {}, {} wide, {} high (CSS pixels in the window)\n", px(a[0], z.width), px(a[1], z.height), px(a[2], z.width), px(a[3], z.height));
+        } else {
+            s += "  Nothing is marked: the order is about the whole screen.\n";
+        }
+        let steps: Vec<String> = st.steps.iter().map(|x: &Step| serde_json::to_string(x).unwrap_or_default()).collect();
+        s += &format!("  Reached by .showmei/flows/{}.json, state \"{}\"{}{}\n", f.id, st.id, st.from.as_ref().map_or(String::new(), |x| format!(", after \"{x}\"")), if steps.is_empty() { String::new() } else { format!(", with {}", steps.join(", ")) });
+    }
+    if !t.things.is_empty() {
+        s += "\nINSIDE THE BOX\n";
+        for x in &t.things {
+            s += &format!("  {x}\n");
+        }
+    }
+    let picture = desk.marked(order.id);
+    if picture.is_file() {
+        s += &format!("\nThe picture is below, and at {}\n", picture.display());
+    }
+    s += &format!("\nRULES\n  Work only in {}. Follow this project's own instructions.\n  Change only what the order asks. Think of the other sizes and languages of this screen.\n  If the change breaks a step in .showmei/flows, repair that flow.\n  Commit this order's work on the current branch as its own commit. Do not push, merge or deploy.\n  The app must be running at {} when you call finish_order; start it if it is not.\n  If you cannot do the order or need a decision, change nothing and call finish_order with check \"none\" and your question.\n  Then call finish_order. Use check \"all\" if you changed something other flows share.", project.root.display(), project.config.base_url);
+    s
+}
+
+fn tools() -> Value {
+    json!({ "tools": [
+        { "name": "next_order", "description": "Wait for the owner's next order from the showmei board and take it. Stays open until one arrives, which can take hours. Call it once.",
+          "inputSchema": { "type": "object", "properties": {} } },
+        { "name": "finish_order", "description": "Hand an order back to the owner. showmei photographs the screens again and shows old and new side by side.",
+          "inputSchema": { "type": "object", "required": ["id", "note"], "properties": {
+              "id": { "type": "integer", "description": "The order's number" },
+              "note": { "type": "string", "description": "One to three short sentences for the owner, in their language: what is different, or your question" },
+              "commits": { "type": "array", "items": { "type": "string" }, "description": "Hashes of the commits you made for this round" },
+              "check": { "type": "string", "enum": ["flow", "all", "none"], "description": "Which screens to photograph again: this flow (default), all flows, or none when nothing changed" } } } }
+    ] })
+}

@@ -78,8 +78,17 @@ async fn commit(project: &Project) -> Option<String> {
     Some(format!("{}{}", String::from_utf8_lossy(&head.stdout).trim(), if dirty { "+" } else { "" }))
 }
 
-/// Returns how many states could not be captured.
-pub async fn run(project: &Project, options: Options) -> Result<usize> {
+pub struct Report {
+    pub taken: usize,
+    pub total: usize,
+    pub took_ms: u64,
+    pub bytes: u64,
+    /// Key and problem of each state that could not be captured.
+    pub failed: Vec<(String, String)>,
+}
+
+/// Prints nothing but live progress on a terminal: `showmei mcp` also uses it.
+pub async fn run(project: &Project, options: Options) -> Result<Report> {
     let started = Instant::now();
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?;
     let url = options.url.as_deref().unwrap_or(&project.config.base_url);
@@ -144,11 +153,7 @@ pub async fn run(project: &Project, options: Options) -> Result<usize> {
     let took_ms = started.elapsed().as_millis() as u64;
     store::publish(&captures, &Manifest { run, finished: now.as_secs() + took_ms / 1000, took_ms, shots: all })?;
 
-    println!("Captured {taken} of {total} screens in {:.1} s ({})", took_ms as f64 / 1000.0, crate::home::human(bytes));
-    for (key, problem) in &failed {
-        println!("  {key}: {problem}");
-    }
-    Ok(failed.len())
+    Ok(Report { taken, total, took_ms, bytes, failed })
 }
 
 async fn drive(worker: &std::path::Path, job: &serde_json::Value, total: usize, at: u64, commit: Option<String>) -> Result<(BTreeMap<String, Shot>, u64)> {

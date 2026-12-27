@@ -18,6 +18,11 @@ pub fn captures_dir() -> Result<PathBuf> {
     Ok(home()?.join("captures"))
 }
 
+/// What the owner wrote. `clean` never touches it.
+pub fn orders_dir() -> Result<PathBuf> {
+    Ok(home()?.join("orders"))
+}
+
 pub fn size_of(path: &Path) -> u64 {
     let Ok(meta) = path.symlink_metadata() else { return 0 };
     if !meta.is_dir() {

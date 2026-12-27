@@ -50,5 +50,11 @@ pub fn carry(from: PathBuf, to: PathBuf) -> std::io::Result<()> {
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::hard_link(&from, &to).or_else(|_| std::fs::copy(&from, &to).map(|_| ()))
+    let link = |from: &Path, to: &Path| std::fs::hard_link(from, to).or_else(|_| std::fs::copy(from, to).map(|_| ()));
+    // The list of what is in the picture goes with it. Older captures have none.
+    let list = |p: &Path| p.with_extension("json");
+    if list(&from).is_file() {
+        link(&list(&from), &list(&to))?;
+    }
+    link(&from, &to)
 }

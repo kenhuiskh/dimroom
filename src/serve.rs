@@ -1,13 +1,15 @@
 //! The board: a page and a small JSON address, on this computer only.
 use crate::project::Project;
+use crate::orders::{Desk, Target};
 use crate::store;
 use anyhow::{Context, Result};
-use axum::extract::{Path as UrlPath, Request, State};
+use axum::extract::{DefaultBodyLimit, Path as UrlPath, Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
+use serde::Deserialize;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -17,14 +19,17 @@ type Root = Arc<PathBuf>;
 async fn local_only(request: Request, next: Next) -> Response {
     let host = request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or_default();
     let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
-    if matches!(name, "localhost" | "127.0.0.1") { next.run(request).await } else { StatusCode::FORBIDDEN.into_response() }
+    // A browser names the page that sends a change. Only the board itself may.
+    let own = request.headers().get(header::ORIGIN).is_none_or(|o| o.to_str().is_ok_and(|o| o == format!("http://{host}")));
+    if matches!(name, "localhost" | "127.0.0.1") && own { next.run(request).await } else { StatusCode::FORBIDDEN.into_response() }
 }
 
 async fn board(State(root): State<Root>) -> Response {
     // Read again each time, so edited flows and new captures appear without a restart.
     let answer = Project::open(&root).and_then(|p| {
         let captures = p.captures()?;
-        Ok(serde_json::json!({ "config": public(&p), "flows": p.flows, "capture": store::load(&captures) }))
+        let desk = Desk::open(&p)?;
+        Ok(serde_json::json!({ "config": public(&p), "root": p.root, "flows": p.flows, "capture": store::load(&captures), "orders": desk.list()?, "sessions": desk.sessions() }))
     });
     match answer {
         Ok(json) => ([(header::CACHE_CONTROL, "no-store")], Json(json)).into_response(),
@@ -38,15 +43,70 @@ fn public(p: &Project) -> serde_json::Value {
     serde_json::json!({ "name": p.config.name, "baseUrl": p.config.base_url, "sizes": p.config.sizes, "variants": variants })
 }
 
+#[derive(Deserialize)]
+#[serde(tag = "do", rename_all = "lowercase")]
+enum Act {
+    Add { target: Target, text: String, picture: Option<String> },
+    Edit { id: u32, text: String },
+    Send { id: u32, session: Option<String> },
+    Accept { id: u32 },
+    Redo { id: u32, text: String },
+    Undo { id: u32 },
+    Delete { id: u32 },
+}
+
+async fn act(State(root): State<Root>, Json(act): Json<Act>) -> Response {
+    let work = || -> Result<Option<u32>> {
+        let desk = Desk::open(&Project::open(&root)?)?;
+        match act {
+            Act::Add { target, text, picture } => {
+                use base64::Engine;
+                let bytes = picture.map(|p| base64::engine::general_purpose::STANDARD.decode(p)).transpose()?;
+                return Ok(Some(desk.add(target, &text, bytes.as_deref())?));
+            }
+            Act::Edit { id, text } => desk.edit(id, &text)?,
+            Act::Send { id, session } => desk.send(id, session)?,
+            Act::Accept { id } => desk.accept(id)?,
+            Act::Redo { id, text } => desk.redo(id, &text)?,
+            Act::Undo { id } => desk.undo(id)?,
+            Act::Delete { id } => desk.delete(id)?,
+        }
+        Ok(None)
+    };
+    match work() {
+        Ok(id) => Json(serde_json::json!({ "id": id })).into_response(),
+        Err(e) => (StatusCode::CONFLICT, format!("{e:#}")).into_response(),
+    }
+}
+
+async fn before(State(root): State<Root>, UrlPath((id, file)): UrlPath<(u32, String)>) -> Response {
+    match Project::open(&root).and_then(|p| Desk::open(&p)) {
+        Ok(desk) => picture(&desk.before(id), &file).await,
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 async fn shot(State(root): State<Root>, UrlPath(file): UrlPath<String>) -> Response {
-    let path = Path::new(&file);
-    if !path.components().all(|c| matches!(c, Component::Normal(_))) || path.extension().is_none_or(|x| x != "webp") {
+    match Project::open(&root).and_then(|p| p.captures()) {
+        Ok(captures) => picture(&captures, &file).await,
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// A picture, or the list of what is in it.
+async fn picture(dir: &Path, file: &str) -> Response {
+    let path = Path::new(file);
+    let kind = match path.extension().and_then(|x| x.to_str()) {
+        Some("webp") => "image/webp",
+        Some("json") => "application/json",
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    if !path.components().all(|c| matches!(c, Component::Normal(_))) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let Ok(captures) = Project::open(&root).and_then(|p| p.captures()) else { return StatusCode::NOT_FOUND.into_response() };
-    match tokio::fs::read(captures.join(path)).await {
+    match tokio::fs::read(dir.join(path)).await {
         // Each run has its own address, so a picture never changes.
-        Ok(bytes) => ([(header::CONTENT_TYPE, "image/webp"), (header::CACHE_CONTROL, "private, max-age=31536000, immutable")], bytes).into_response(),
+        Ok(bytes) => ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "private, max-age=31536000, immutable")], bytes).into_response(),
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -55,9 +115,16 @@ pub fn router(root: PathBuf) -> Router {
     Router::new()
         .route("/", get(|| async { Html(include_str!("../board/index.html")) }))
         .route("/api/board", get(board))
+        .route("/api/orders", post(act).layer(DefaultBodyLimit::max(32 << 20)))
         .route("/shots/{*file}", get(shot))
+        .route("/before/{id}/{*file}", get(before))
         .layer(middleware::from_fn(local_only))
         .with_state(Arc::new(root))
+}
+
+/// Shows the board until the program ends.
+pub async fn on(listener: tokio::net::TcpListener, root: PathBuf) -> Result<()> {
+    Ok(axum::serve(listener, router(root)).await?)
 }
 
 pub async fn run(project: &Project, port: u16) -> Result<()> {

@@ -1,0 +1,377 @@
+//! Orders: what the owner wants changed, and how far each one is. Unlike pictures, they cannot be made again,
+//! so they live apart from captures. The board and every Claude session change them through one locked file.
+use crate::project::Project;
+use crate::store::{self, Manifest};
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    /// Written, not handed over.
+    Draft,
+    /// Waiting for a session to take it.
+    Sent,
+    Working,
+    /// Finished by the session, waiting for the owner.
+    Ready,
+    Accepted,
+    Undone,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Note {
+    /// `you` or `ai`.
+    pub who: String,
+    pub text: String,
+    pub at: u64,
+}
+
+/// A picture that looks different after an order. `area` is x, y, width, height as parts of the picture.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Change {
+    pub key: String,
+    pub area: [f64; 4],
+}
+
+/// What the owner pointed at.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Target {
+    pub flow: String,
+    pub state: String,
+    pub variant: String,
+    pub size: String,
+    #[serde(default)]
+    pub area: Option<[f64; 4]>,
+    /// The elements inside the area, as the page named them.
+    #[serde(default)]
+    pub things: Vec<String>,
+}
+
+impl Target {
+    pub fn key(&self) -> String {
+        format!("{}/{}/{}/{}", self.flow, self.state, self.variant, self.size)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Order {
+    pub id: u32,
+    pub target: Target,
+    pub status: Status,
+    /// The session that does it, or did it last. Its follow-ups go back to the same one.
+    #[serde(default)]
+    pub session: Option<String>,
+    pub notes: Vec<Note>,
+    #[serde(default)]
+    pub undo: bool,
+    #[serde(default)]
+    pub commits: Vec<String>,
+    /// `flow`, `all` or `none`: what was photographed again.
+    #[serde(default)]
+    pub checked: Option<String>,
+    #[serde(default)]
+    pub changes: Vec<Change>,
+    /// Screens that could not be reached after the change.
+    #[serde(default)]
+    pub broken: Vec<String>,
+}
+
+/// What a second look at the screens found.
+pub struct Check {
+    pub what: String,
+    pub changes: Vec<Change>,
+    pub broken: Vec<String>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Book {
+    last: u32,
+    orders: Vec<Order>,
+}
+
+/// A Claude session that has showmei connected.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Session {
+    pub id: String,
+    /// Whether `claude --resume` can open it again.
+    pub resumable: bool,
+    pub waiting: bool,
+    pub seen: u64,
+}
+
+pub fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+#[derive(Clone)]
+pub struct Desk {
+    dir: PathBuf,
+    captures: PathBuf,
+}
+
+impl Desk {
+    pub fn open(project: &Project) -> Result<Self> {
+        let dir = crate::home::orders_dir()?.join(project.slug());
+        for part in ["sessions", "before", "marked"] {
+            std::fs::create_dir_all(dir.join(part))?;
+        }
+        Ok(Self { dir, captures: project.captures()? })
+    }
+
+    fn change<T>(&self, work: impl FnOnce(&mut Book) -> Result<T>) -> Result<T> {
+        let lock = std::fs::File::create(self.dir.join("lock"))?;
+        lock.lock()?;
+        let mut book = self.read()?;
+        let answer = work(&mut book)?;
+        let temp = self.dir.join("orders.json.new");
+        std::fs::write(&temp, serde_json::to_vec_pretty(&book)?)?;
+        std::fs::rename(temp, self.dir.join("orders.json"))?;
+        Ok(answer)
+    }
+
+    fn read(&self) -> Result<Book> {
+        match std::fs::read(self.dir.join("orders.json")) {
+            Ok(bytes) => serde_json::from_slice(&bytes).with_context(|| format!("{} is not valid", self.dir.join("orders.json").display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Book::default()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn list(&self) -> Result<Vec<Order>> {
+        Ok(self.read()?.orders)
+    }
+
+    fn on<T>(&self, id: u32, allowed: &[Status], work: impl FnOnce(&mut Order) -> Result<T>) -> Result<T> {
+        self.change(|book| {
+            let order = book.orders.iter_mut().find(|o| o.id == id).with_context(|| format!("there is no order {id}"))?;
+            ensure!(allowed.contains(&order.status), "order {id} is {:?} now", order.status);
+            work(order)
+        })
+    }
+
+    pub fn marked(&self, id: u32) -> PathBuf {
+        self.dir.join(format!("marked/{id}.jpg"))
+    }
+
+    pub fn before(&self, id: u32) -> PathBuf {
+        self.dir.join(format!("before/{id}"))
+    }
+
+    // What the owner does.
+
+    pub fn add(&self, target: Target, text: &str, picture: Option<&[u8]>) -> Result<u32> {
+        ensure!(!text.trim().is_empty(), "write what to change");
+        self.change(|book| {
+            book.last += 1;
+            if let Some(bytes) = picture {
+                std::fs::write(self.marked(book.last), bytes)?;
+            }
+            let notes = vec![Note { who: "you".into(), text: text.trim().into(), at: now() }];
+            book.orders.push(Order { id: book.last, target, status: Status::Draft, session: None, notes, undo: false, commits: vec![], checked: None, changes: vec![], broken: vec![] });
+            Ok(book.last)
+        })
+    }
+
+    pub fn edit(&self, id: u32, text: &str) -> Result<()> {
+        ensure!(!text.trim().is_empty(), "write what to change");
+        self.on(id, &[Status::Draft], |o| {
+            o.notes[0].text = text.trim().into();
+            Ok(())
+        })
+    }
+
+    /// Hands an order over. Without a session, the first one that waits takes it. Also moves one away from a session that closed.
+    pub fn send(&self, id: u32, session: Option<String>) -> Result<()> {
+        self.on(id, &[Status::Draft, Status::Sent, Status::Working], |o| {
+            (o.status, o.session) = (Status::Sent, session);
+            Ok(())
+        })
+    }
+
+    pub fn redo(&self, id: u32, text: &str) -> Result<()> {
+        ensure!(!text.trim().is_empty(), "write what is still wrong");
+        self.on(id, &[Status::Ready], |o| {
+            o.notes.push(Note { who: "you".into(), text: text.trim().into(), at: now() });
+            o.status = Status::Sent;
+            Ok(())
+        })
+    }
+
+    pub fn accept(&self, id: u32) -> Result<()> {
+        self.on(id, &[Status::Ready], |o| {
+            o.status = if o.undo { Status::Undone } else { Status::Accepted };
+            Ok(())
+        })?;
+        self.tidy(id);
+        Ok(())
+    }
+
+    /// Asks the session to take its commits back. Without any, there is nothing to take back.
+    pub fn undo(&self, id: u32) -> Result<()> {
+        let done = self.on(id, &[Status::Ready], |o| {
+            o.undo = !o.commits.is_empty();
+            o.status = if o.undo { Status::Sent } else { Status::Undone };
+            Ok(!o.undo)
+        })?;
+        if done {
+            self.tidy(id);
+        }
+        Ok(())
+    }
+
+    pub fn delete(&self, id: u32) -> Result<()> {
+        self.on(id, &[Status::Draft, Status::Sent, Status::Accepted, Status::Undone], |o| {
+            // An order with commits still has work in the app that must be judged first.
+            ensure!(o.status != Status::Sent || o.commits.is_empty(), "order {id} already changed the app: accept it or take it back");
+            Ok(())
+        })?;
+        self.change(|book| {
+            book.orders.retain(|o| o.id != id);
+            Ok(())
+        })?;
+        self.tidy(id);
+        Ok(())
+    }
+
+    fn tidy(&self, id: u32) {
+        let _ = std::fs::remove_dir_all(self.before(id));
+        let _ = std::fs::remove_file(self.marked(id));
+    }
+
+    // What a session does.
+
+    /// The next order for this session: first one it has not finished, then its own, then one nobody has.
+    pub fn take(&self, session: &str) -> Result<Option<Order>> {
+        let mine = |o: &Order| o.session.as_deref() == Some(session);
+        let pick = |orders: &[Order]| {
+            orders.iter().position(|o| o.status == Status::Working && mine(o)).or_else(|| orders.iter().position(|o| o.status == Status::Sent && (mine(o) || o.session.is_none())))
+        };
+        // Looks without the lock first: this runs twice a second while a session waits.
+        if pick(&self.read()?.orders).is_none() {
+            return Ok(None);
+        }
+        self.change(|book| {
+            let Some(at) = pick(&book.orders) else { return Ok(None) };
+            let order = &mut book.orders[at];
+            (order.status, order.session) = (Status::Working, Some(session.into()));
+            self.keep_before(order.id)?;
+            Ok(Some(order.clone()))
+        })
+    }
+
+    /// Keeps the pictures from before the order, without storing them twice. A second round still compares with the first ones.
+    fn keep_before(&self, id: u32) -> Result<()> {
+        let dir = self.before(id);
+        if dir.join("current.json").is_file() {
+            return Ok(());
+        }
+        let Some(m) = store::load(&self.captures) else { return Ok(()) };
+        for file in m.shots.values().filter_map(|s| s.file.as_ref()) {
+            store::carry(self.captures.join(&m.run).join(file), dir.join(file)).with_context(|| format!("cannot keep {file}"))?;
+        }
+        std::fs::write(dir.join("current.json"), serde_json::to_vec(&m)?)?;
+        Ok(())
+    }
+
+    pub fn before_manifest(&self, id: u32) -> Option<Manifest> {
+        store::load(&self.before(id))
+    }
+
+    pub fn working(&self, id: u32, session: &str) -> Result<Order> {
+        self.on(id, &[Status::Working], |o| {
+            ensure!(o.session.as_deref() == Some(session), "order {id} belongs to another session");
+            Ok(o.clone())
+        })
+    }
+
+    pub fn finish(&self, id: u32, session: &str, note: &str, commits: Vec<String>, check: Check) -> Result<()> {
+        self.on(id, &[Status::Working], |o| {
+            ensure!(o.session.as_deref() == Some(session), "order {id} belongs to another session");
+            o.notes.push(Note { who: "ai".into(), text: note.trim().into(), at: now() });
+            for c in commits {
+                if !o.commits.contains(&c) {
+                    o.commits.push(c);
+                }
+            }
+            (o.status, o.checked, o.changes, o.broken) = (Status::Ready, Some(check.what), check.changes, check.broken);
+            Ok(())
+        })
+    }
+
+    // Sessions say every few seconds that they are still open.
+
+    fn session_file(&self, id: &str) -> PathBuf {
+        let plain: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect();
+        self.dir.join(format!("sessions/{plain}.json"))
+    }
+
+    pub fn here(&self, session: &Session) -> Result<()> {
+        let file = self.session_file(&session.id);
+        let temp = file.with_extension("new");
+        std::fs::write(&temp, serde_json::to_vec(session)?)?;
+        Ok(std::fs::rename(temp, file)?)
+    }
+
+    pub fn gone(&self, id: &str) {
+        let _ = std::fs::remove_file(self.session_file(id));
+    }
+
+    pub fn sessions(&self) -> Vec<Session> {
+        let Ok(entries) = std::fs::read_dir(self.dir.join("sessions")) else { return vec![] };
+        let mut all: Vec<Session> = entries.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")).filter_map(|e| serde_json::from_slice(&std::fs::read(e.path()).ok()?).ok()).collect();
+        all.retain(|s| now().saturating_sub(s.seen) < 12);
+        all.sort_by(|a, b| a.id.cmp(&b.id));
+        all
+    }
+}
+
+/// Every picture in both captures that looks different. Tiny differences in smoothing do not count.
+pub fn compare(before: (&Path, &Manifest), after: (&Path, &Manifest), keys: Vec<String>) -> Vec<Change> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let found = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) {
+            s.spawn(|| {
+                while let Some(key) = keys.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let file = |(dir, m): (&Path, &Manifest)| std::fs::read(dir.join(m.shots.get(key)?.file.as_ref()?)).ok();
+                    if let (Some(a), Some(b)) = (file(before), file(after)) && a != b && let Some(area) = difference(&a, &b) {
+                        found.lock().unwrap().push(Change { key: key.clone(), area });
+                    }
+                }
+            });
+        }
+    });
+    let mut found = found.into_inner().unwrap();
+    found.sort_by_key(|c| keys.iter().position(|k| *k == c.key));
+    found
+}
+
+fn difference(a: &[u8], b: &[u8]) -> Option<[f64; 4]> {
+    let whole = Some([0.0, 0.0, 1.0, 1.0]);
+    let (Some((w, h, step, a)), Some((w2, h2, step2, b))) = (pixels(a), pixels(b)) else { return whole };
+    if (w, h, step) != (w2, h2, step2) {
+        return whole;
+    }
+    let (mut count, mut left, mut top, mut right, mut bottom) = (0, w, h, 0, 0);
+    for (i, (p, q)) in a.chunks_exact(step).zip(b.chunks_exact(step)).enumerate() {
+        if p.iter().zip(q).any(|(x, y)| x.abs_diff(*y) > 24) {
+            let (x, y) = (i % w, i / w);
+            count += 1;
+            (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1));
+        }
+    }
+    let part = |n: usize, of: usize| n as f64 / of as f64;
+    (count > 12).then(|| [part(left, w), part(top, h), part(right - left, w), part(bottom - top, h)])
+}
+
+/// Width, height, bytes per pixel, and the pixels.
+fn pixels(webp: &[u8]) -> Option<(usize, usize, usize, Vec<u8>)> {
+    let mut d = image_webp::WebPDecoder::new(std::io::Cursor::new(webp)).ok()?;
+    let (w, h) = d.dimensions();
+    let mut out = vec![0; d.output_buffer_size()?];
+    d.read_image(&mut out).ok()?;
+    Some((w as usize, h as usize, if d.has_alpha() { 4 } else { 3 }, out))
+}
