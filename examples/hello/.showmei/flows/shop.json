@@ -1,0 +1,35 @@
+{
+  "id": "shop",
+  "name": "Order lunch",
+  "route": "/",
+  "ready": "#order",
+  "states": [
+    {
+      "id": "home",
+      "name": "Shop",
+      "layout": "page"
+    },
+    {
+      "id": "order",
+      "name": "Order",
+      "layout": "dialog",
+      "from": "home",
+      "steps": [
+        { "click": "#order" },
+        { "waitFor": "dialog[open]" }
+      ],
+      "back": [
+        { "press": "Escape" }
+      ]
+    },
+    {
+      "id": "step-2",
+      "name": "Step 2",
+      "layout": "page",
+      "from": "home",
+      "steps": [
+        { "click": "#next" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+# Projects, flows and the worker
+
+## `.showmei/showmei.json`
+
+| Field | Meaning |
+|---|---|
+| `name` | Shown on the board |
+| `baseUrl` | Where the app runs. `capture --url` replaces it for one run |
+| `sizes` | `id`, `name`, `width`, `height`, and `scale` (pixel density, 2 when left out) |
+| `variants` | The same screens seen another way, such as a language or role: `id`, `name`, and an optional `session` |
+| `hide` | Selectors of things that are not part of the app, such as a development badge |
+| `block` | Addresses the app must not reach during a capture, as Playwright patterns such as `**/api/save*`. Use it to keep a capture from saving anything |
+| `stepTimeoutMs` | How long a step may wait. 10000 when left out |
+
+`session` is a shell command that signs in a **test** account. It runs in the app's folder with `SHOWMEI_BASE_URL` set, once per capture, and prints one item per line: `name=value` for a cookie, or `localStorage:name=value`. showmei never stores or prints the values.
+
+## `.showmei/flows/<id>.json`
+
+```json
+{
+  "id": "shop",
+  "name": "Order lunch",
+  "route": "/",
+  "ready": "#order",
+  "states": [
+    { "id": "home", "name": "Shop", "layout": "page" },
+    { "id": "order", "name": "Order", "layout": "dialog", "from": "home",
+      "steps": [{ "click": "#order" }, { "waitFor": "dialog[open]" }],
+      "back": [{ "press": "Escape" }] },
+    { "id": "step-2", "name": "Step 2", "layout": "page", "from": "home", "steps": [{ "click": "#next" }] }
+  ]
+}
+```
+
+A flow opens `route` once, waits for `ready`, and visits its states in order.
+
+| State field | Meaning |
+|---|---|
+| `from` | The earlier state these steps start from. Give only the steps that are new |
+| `steps` | `click`, `fill` with `value`, `press`, or `waitFor`. Selectors are Playwright's |
+| `back` | Steps that return to `from`, such as closing a dialog. Without it, showmei opens the route again and replays the way there |
+| `fresh` | For a state without `from`: `false` means its steps work from any earlier state, so the page is not opened again |
+| `layout` | The kind of screen, for "By layout" |
+
+A flow can also have `group`, and `sizes` or `variants` (lists of ids) to use only some of them. Ids use lowercase letters, digits and hyphens.
+
+When a state fails, the states that start from it are skipped and the rest go on.
+
+## Worker protocol
+
+The core starts the worker, writes one JSON job to its standard input, and reads one JSON event per line from its output.
+
+Job: `baseUrl`, `outDir`, `jobs` (flows at once), `stepTimeoutMs`, `hide`, and `plays`. Each play is one `flow`, `size` and `variant` (with its `cookies` and `localStorage`).
+
+| Event | Fields |
+|---|---|
+| `shot` | `flow`, `state`, `variant`, `size`, `file` (WebP, relative to `outDir`), `bytes`, `ms` |
+| `failed` | `flow`, `state`, `variant`, `size`, `problem` |
+| `fatal` | `problem`. Nothing is saved, and the last capture stays |
+| `done` | none |

@@ -1,0 +1,5 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Hello</title>
+<style>body{font:18px system-ui;margin:24px}dialog{border-radius:12px}</style>
+<h1>Siu mei shop</h1><p>Signed in: <b id="who">no</b></p><button id="order">Order</button><button id="next">Next</button>
+<dialog><p>Char siu or roast goose?</p></dialog><p id="step">Step 1</p>
+<script>who.textContent=(document.cookie.match(/who=(\w+)/)||[])[1]||"no";order.onclick=()=>document.querySelector("dialog").showModal();next.onclick=()=>step.textContent="Step 2"</script></html>

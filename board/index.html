@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>showmei 燒味</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23a8201a'/><path d='M5 8h22M11 8v4M21 8v4' stroke='%23fff' stroke-width='2.4' fill='none'/><rect x='7' y='12' width='8' height='14' rx='1.5' fill='%23ffc857'/><rect x='17' y='12' width='8' height='14' rx='1.5' fill='%23fff'/></svg>">
+<style>
+:root { --ground:#eceae6; --panel:#fbfaf8; --ink:#1d1b19; --soft:#69645d; --line:#d5d1ca; --steel:#8d9296; --red:#a8201a; --warn:#8a4b00; --w:170px; color-scheme:light; }
+@media (prefers-color-scheme: dark) { :root { --ground:#1b1a19; --panel:#262523; --ink:#f1eeea; --soft:#aaa49b; --line:#3b3936; --steel:#74797d; --red:#ff8178; --warn:#f0b35d; color-scheme:dark; } }
+* { box-sizing:border-box }
+body { margin:0; background:var(--ground); color:var(--ink); font:14px/1.45 system-ui, -apple-system, "PingFang HK", sans-serif }
+button, select, input { font:inherit; color:inherit }
+:focus-visible { outline:2px solid var(--red); outline-offset:2px }
+header { position:sticky; top:0; z-index:5; display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; padding:10px 20px; background:var(--panel); border-bottom:1px solid var(--line) }
+h1 { margin:0; font-size:17px } h1 span { color:var(--red) }
+#about { color:var(--soft); margin-right:auto }
+.seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden }
+.seg button { border:0; background:none; padding:5px 11px; cursor:pointer }
+.seg button + button { border-left:1px solid var(--line) }
+.seg button[aria-pressed=true] { background:var(--ink); color:var(--panel) }
+select, input[type=search] { border:1px solid var(--line); border-radius:8px; background:var(--panel); padding:5px 9px; max-width:220px }
+label.zoom { display:inline-flex; align-items:center; gap:8px; color:var(--soft) }
+main { padding:8px 20px 80px }
+section { margin-top:28px }
+h2 { margin:0 0 12px; font-size:16px; display:flex; gap:10px; align-items:baseline } h2 small { font-weight:400; color:var(--soft) }
+.rail { display:flex; flex-wrap:wrap; row-gap:26px }
+/* The screens hang from one steel rail, as in a siu mei shop window. */
+.state { border-top:4px solid var(--steel); padding:14px 22px 0 0; min-width:0 }
+.pair { display:flex; gap:8px }
+.shot { position:relative; display:block; width:var(--w); padding:0; border:0; background:none; cursor:zoom-in }
+.shot::before { content:""; position:absolute; left:50%; top:-14px; height:14px; border-left:2px solid var(--steel) }
+.frame { display:block; width:100%; background:var(--panel); border:1px solid var(--line); border-radius:6px; overflow:hidden }
+.frame img { display:block; width:100%; height:100%; object-fit:cover; object-position:top }
+.none { display:grid; place-content:center; text-align:center; padding:10px; color:var(--soft); font-size:12px; height:100%; overflow-wrap:anywhere }
+.bad { color:var(--warn) }
+.cap { margin-top:7px; font-size:13px; max-width:calc(var(--w) * var(--n) + 8px * (var(--n) - 1)) } .cap b { font-weight:600; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.cap span { color:var(--soft); font-size:12px }
+#empty { max-width:60ch; margin:80px auto; text-align:center; color:var(--soft) } code { font:13px ui-monospace, monospace; color:var(--ink) }
+dialog { width:min(1500px, 96vw); height:94vh; max-width:none; max-height:none; border:1px solid var(--line); border-radius:12px; padding:0; background:var(--panel); color:var(--ink) }
+dialog::backdrop { background:#000a }
+.big { display:flex; flex-direction:column; height:100% }
+.bar { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line) } .bar div { margin-right:auto; min-width:0 } .bar small { color:var(--soft); display:block }
+.bar button { border:1px solid var(--line); background:none; border-radius:8px; padding:5px 11px; cursor:pointer }
+.stage { flex:1; min-height:0; display:flex; justify-content:safe center; gap:22px; padding:16px; overflow:auto }
+.stage figure { margin:0; display:flex; flex-direction:column; gap:6px; min-height:0 } .stage img { width:auto; height:auto; max-height:min(94vh - 130px, var(--h)); max-width:calc((min(1500px, 96vw) - 34px - 22px * (var(--n) - 1)) / var(--n)); border:1px solid var(--line); border-radius:6px } .stage figcaption { text-align:center; color:var(--soft) }
+</style>
+</head>
+<body>
+<header>
+  <h1>showmei <span lang="zh-HK">燒味</span></h1>
+  <span id="about" role="status"></span>
+  <span class="seg" id="group" role="group" aria-label="Group screens by"></span>
+  <select id="layout" aria-label="Layout"></select>
+  <span class="seg" id="sizes" role="group" aria-label="Screen size"></span>
+  <span class="seg" id="variants" role="group" aria-label="Show"></span>
+  <input type="search" id="find" placeholder="Find a screen" aria-label="Find a screen">
+  <label class="zoom">Size <input type="range" id="zoom" min="60" max="420" step="10"></label>
+</header>
+<main></main>
+<dialog aria-label="Screen"><div class="big"><div class="bar"><div><b></b><small></small></div><button data-go="-1">← Previous</button><button data-go="1">Next →</button><button data-copy>Copy ID</button><button data-close>Close</button></div><div class="stage"></div></div></dialog>
+<script>
+const $ = (s) => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null)); return n; };
+const saved = (k, d) => { try { return JSON.parse(localStorage.getItem("showmei." + k)) ?? d; } catch { return d; } };
+const save = (k, v) => localStorage.setItem("showmei." + k, JSON.stringify(v));
+const ui = { group: saved("group", "flow"), layout: "", size: saved("size", null), only: saved("only", null), find: "", zoom: saved("zoom", 170) };
+let data = null, seen = "", order = [], at = 0;
+
+const names = (all, ids) => all.filter((x) => !ids || ids.includes(x.id));
+const src = (shot) => `/shots/${data.capture.run}/${shot.file.split("/").map(encodeURIComponent).join("/")}`;
+const shotOf = (e, v) => data.capture?.shots[`${e.flow.id}/${e.state.id}/${v.id}/${ui.size}`];
+const shown = (e) => names(data.config.variants, e.flow.variants).filter((v) => !ui.only || v.id === ui.only);
+
+function segments(box, items, current, pick) {
+  box.hidden = items.length < 2;
+  box.replaceChildren(...items.map(([id, name]) => { const b = el("button", { type: "button", textContent: name, onclick: () => { pick(id); draw(); } }); b.setAttribute("aria-pressed", String(id === current)); return b; }));
+}
+
+function picture(e, v, size) {
+  const shot = shotOf(e, v), frame = el("span", { className: "frame" });
+  frame.style.aspectRatio = `${size.width} / ${size.height}`;
+  if (shot?.file) frame.append(el("img", { src: src(shot), loading: "lazy", decoding: "async", alt: `${e.state.name}, ${v.name}` }));
+  else frame.append(el("span", { className: "none" + (shot ? " bad" : ""), textContent: shot ? `Not reached: ${shot.problem}` : "Not captured yet" }));
+  const b = el("button", { type: "button", className: "shot", title: `${e.flow.name} · ${e.state.name} · ${v.name}`, onclick: () => open(order.indexOf(e)) }, frame);
+  return b;
+}
+
+function draw() {
+  const { config, flows, capture } = data;
+  if (!config.sizes.some((s) => s.id === ui.size)) ui.size = config.sizes[0].id;
+  if (!config.variants.some((v) => v.id === ui.only)) ui.only = null;
+  const size = config.sizes.find((s) => s.id === ui.size);
+  document.documentElement.style.setProperty("--w", ui.zoom + "px");
+  segments($("#group"), [["flow", "By flow"], ["layout", "By layout"]], ui.group, (id) => save("group", ui.group = id));
+  segments($("#sizes"), config.sizes.map((s) => [s.id, `${s.name} ${s.width}×${s.height}`]), ui.size, (id) => save("size", ui.size = id));
+  segments($("#variants"), config.variants.length < 2 ? [] : [[null, "All"], ...config.variants.map((v) => [v.id, v.name])], ui.only, (id) => save("only", ui.only = id));
+  const layouts = [...new Set(flows.flatMap((f) => f.states.map((s) => s.layout ?? "Other")))].sort();
+  $("#layout").replaceChildren(el("option", { value: "", textContent: "Every layout" }), ...layouts.map((l) => el("option", { value: l, textContent: l, selected: l === ui.layout })));
+  $("#layout").hidden = layouts.length < 2;
+
+  const words = ui.find.toLowerCase().split(/\s+/).filter(Boolean);
+  const groups = new Map();
+  for (const flow of flows) if (names(config.sizes, flow.sizes).some((s) => s.id === ui.size)) for (const state of flow.states) {
+    const layout = state.layout ?? "Other";
+    if (ui.layout && layout !== ui.layout) continue;
+    const text = `${flow.id} ${flow.name} ${state.id} ${state.name} ${layout}`.toLowerCase();
+    if (!words.every((w) => text.includes(w))) continue;
+    // Flows of the same named group share one rail when each has a single screen.
+    const key = ui.group === "layout" ? layout : flow.states.length === 1 && flow.group ? flow.group : flow.name;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ flow, state });
+  }
+  const sorted = ui.group === "layout" ? [...groups].sort((a, b) => a[0].localeCompare(b[0])) : [...groups];
+  order = sorted.flatMap(([, list]) => list);
+  $("main").replaceChildren(...sorted.map(([name, list]) => el("section", {}, el("h2", {}, name, el("small", { textContent: `${list.length} screen${list.length === 1 ? "" : "s"}` })),
+    el("div", { className: "rail" }, ...list.map((e) => {
+      const vs = shown(e), n = el("div", { className: "state" }, el("div", { className: "pair" }, ...vs.map((v) => picture(e, v, size))),
+        el("div", { className: "cap" }, el("b", { textContent: e.state.name, title: e.state.name }), el("span", { textContent: ui.group === "layout" ? e.flow.name : e.state.layout ?? "" })));
+      n.style.setProperty("--n", vs.length); return n;
+    })))));
+  if (!order.length) $("main").append(el("p", { id: "empty", textContent: flows.length ? "No screen matches. Clear the search or choose every layout." : "This project has no flows yet. Add one in .showmei/flows/." }));
+  const shots = Object.values(capture?.shots ?? {}), bad = shots.filter((s) => s.problem).length;
+  $("#about").textContent = capture ? `${config.name} · ${shots.length - bad} pictures${bad ? `, ${bad} not reached` : ""} · ${new Date(capture.finished * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : `${config.name} · nothing captured yet: run showmei capture`;
+}
+
+function open(i) {
+  at = (i + order.length) % order.length;
+  const e = order[at];
+  $("dialog b").textContent = `${e.flow.name} · ${e.state.name}`; $("dialog small").textContent = `${e.flow.id}/${e.state.id}`;
+  $(".stage").replaceChildren(...shown(e).map((v) => { const s = shotOf(e, v); return el("figure", {}, s?.file ? el("img", { src: src(s), alt: `${e.state.name}, ${v.name}` }) : el("p", { className: "bad", textContent: s?.problem ?? "Not captured yet" }), el("figcaption", { textContent: v.name })); }));
+  $(".stage").style.setProperty("--n", shown(e).length); $(".stage").style.setProperty("--h", data.config.sizes.find((x) => x.id === ui.size).height + "px");
+  if (!$("dialog").open) $("dialog").showModal();
+}
+$("dialog").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button");
+  if (ev.target === $("dialog") || b?.dataset.close != null) $("dialog").close();
+  else if (b?.dataset.go) open(at + Number(b.dataset.go));
+  else if (b?.dataset.copy != null) navigator.clipboard.writeText($("dialog small").textContent).then(() => { b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy ID"), 1200); });
+});
+$("dialog").addEventListener("keydown", (ev) => { if (ev.key === "ArrowRight") open(at + 1); if (ev.key === "ArrowLeft") open(at - 1); });
+$("#layout").onchange = (ev) => { ui.layout = ev.target.value; draw(); };
+$("#find").oninput = (ev) => { ui.find = ev.target.value; draw(); };
+$("#zoom").value = ui.zoom;
+$("#zoom").oninput = (ev) => { save("zoom", ui.zoom = Number(ev.target.value)); document.documentElement.style.setProperty("--w", ui.zoom + "px"); };
+
+async function load() {
+  try {
+    const r = await fetch("/api/board"), text = await r.text();
+    if (!r.ok) throw new Error(text);
+    if (text !== seen) { seen = text; data = JSON.parse(text); if (!$("dialog").open) draw(); }
+  } catch (e) { seen = ""; $("#about").textContent = e instanceof TypeError ? "The board has stopped. Run showmei serve again." : e.message; }
+}
+$("dialog").addEventListener("close", () => data && draw());
+load(); setInterval(load, 3000);
+</script>
+</body>
+</html>

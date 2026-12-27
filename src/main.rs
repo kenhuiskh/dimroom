@@ -1,0 +1,122 @@
+mod capture;
+mod home;
+mod project;
+mod serve;
+mod store;
+mod worker;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+use project::Project;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+/// See every screen of your app on one board. AI 話搞掂？Show 未先？
+#[derive(Parser)]
+#[command(version)]
+struct Cli {
+    /// The app's folder [default: this folder or the nearest one above with .showmei/]
+    #[arg(long, global = true)]
+    project: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Install the web worker, and the browser if it is missing
+    Setup,
+    /// Add .showmei/ to an app
+    Init,
+    /// Photograph every screen
+    Capture {
+        /// Only this flow; repeat for more
+        #[arg(long = "flow")]
+        flows: Vec<String>,
+        /// How many flows to play at once
+        #[arg(long, default_value_t = 4)]
+        jobs: usize,
+        /// The app's address, in place of baseUrl
+        #[arg(long)]
+        url: Option<String>,
+    },
+    /// Show the board
+    Serve {
+        #[arg(long, default_value_t = 4888)]
+        port: u16,
+    },
+    /// List what is installed, where it is and how big it is
+    Doctor,
+    /// Delete all captures; they can be made again
+    Clean {
+        /// Also delete the web worker
+        #[arg(long)]
+        all: bool,
+    },
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    match run(Cli::parse()).await {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("showmei: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(cli: Cli) -> Result<ExitCode> {
+    let here = cli.project.clone().unwrap_or_else(|| PathBuf::from("."));
+    match cli.command {
+        Cmd::Setup => worker::setup().await?,
+        Cmd::Init => println!("Added {}. Set baseUrl in showmei.json, then add flows.", project::init(&here)?.display()),
+        Cmd::Capture { flows, jobs, url } => {
+            if capture::run(&Project::find(&here)?, capture::Options { flows, jobs, url }).await? > 0 {
+                return Ok(ExitCode::FAILURE);
+            }
+        }
+        Cmd::Serve { port } => serve::run(&Project::find(&here)?, port).await?,
+        Cmd::Doctor => doctor(&here).await?,
+        Cmd::Clean { all } => clean(all)?,
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+async fn doctor(here: &std::path::Path) -> Result<()> {
+    let row = |what: &str, value: String| println!("{what:<12}{value}");
+    let folder = |p: PathBuf| format!("{}  {}", home::human(home::size_of(&p)), p.display());
+    row("showmei", format!("{}  {}", env!("CARGO_PKG_VERSION"), std::env::current_exe()?.display()));
+    let node = tokio::process::Command::new("node").arg("--version").output().await;
+    row("Node", node.map_or("missing: install Node 22 or later".into(), |o| String::from_utf8_lossy(&o.stdout).trim().to_string()));
+    row("Captures", folder(home::captures_dir()?));
+    row("Web worker", folder(home::worker_dir()?));
+    if worker::installed()? {
+        let b = worker::browser().await?;
+        row("Chromium", if b.ok { b.version.unwrap_or_default() } else { format!("does not start: {}", b.error.unwrap_or_default()) });
+        if let Some(dir) = b.browsers {
+            row("", format!("{}  (shared with your other Playwright projects)", folder(dir.into())));
+        }
+    } else {
+        row("", "not installed or out of date: run \"showmei setup\"".into());
+    }
+    match Project::find(here) {
+        Ok(p) => row("Project", format!("{}: {} flows, {} states  {}", p.config.name, p.flows.len(), p.flows.iter().map(|f| f.states.len()).sum::<usize>(), p.root.display())),
+        Err(e) => row("Project", format!("{e:#}")),
+    }
+    Ok(())
+}
+
+/// Only ever removes the two folders showmei makes itself.
+fn clean(all: bool) -> Result<()> {
+    let mut dirs = vec![home::captures_dir()?];
+    if all {
+        dirs.push(home::worker_dir()?);
+    }
+    for dir in dirs.into_iter().filter(|d| d.is_dir()) {
+        let size = home::human(home::size_of(&dir));
+        std::fs::remove_dir_all(&dir)?;
+        println!("Deleted {size}  {}", dir.display());
+    }
+    Ok(())
+}

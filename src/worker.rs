@@ -1,0 +1,67 @@
+//! Installs and starts the web worker. Its files are part of this program; its packages go in `~/.showmei/worker`.
+use anyhow::{Context, Result, bail, ensure};
+use serde::Deserialize;
+use std::path::PathBuf;
+use std::process::Stdio;
+use tokio::process::Command;
+
+const FILES: [(&str, &str); 3] = [
+    ("web.mjs", include_str!("../worker/web.mjs")),
+    ("package.json", include_str!("../worker/package.json")),
+    ("package-lock.json", include_str!("../worker/package-lock.json")),
+];
+
+#[derive(Deserialize)]
+pub struct Browser {
+    pub ok: bool,
+    pub version: Option<String>,
+    pub browsers: Option<String>,
+    pub error: Option<String>,
+}
+
+fn current(dir: &std::path::Path) -> bool {
+    FILES.iter().all(|(name, text)| std::fs::read_to_string(dir.join(name)).is_ok_and(|t| t == *text)) && dir.join("node_modules/playwright").is_dir()
+}
+
+pub fn installed() -> Result<bool> {
+    Ok(current(&crate::home::worker_dir()?))
+}
+
+/// Writes the worker's files, and installs its packages when they are missing or changed.
+pub async fn install() -> Result<PathBuf> {
+    let dir = crate::home::worker_dir()?;
+    if current(&dir) {
+        return Ok(dir);
+    }
+    std::fs::create_dir_all(&dir)?;
+    let lock_same = std::fs::read_to_string(dir.join("package-lock.json")).is_ok_and(|t| t == FILES[2].1);
+    for (name, text) in FILES {
+        std::fs::write(dir.join(name), text)?;
+    }
+    if !(lock_same && dir.join("node_modules/playwright").is_dir()) {
+        println!("Installing the web worker in {}", dir.display());
+        let status = Command::new("npm").args(["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"]).current_dir(&dir).stdout(Stdio::null()).status().await;
+        ensure!(status.context("npm did not start. showmei needs Node 22 or later")?.success(), "npm could not install the web worker");
+    }
+    Ok(dir)
+}
+
+pub async fn browser() -> Result<Browser> {
+    let out = Command::new("node").args(["web.mjs", "--check"]).current_dir(crate::home::worker_dir()?).output().await.context("node did not start")?;
+    serde_json::from_slice(&out.stdout).with_context(|| format!("the web worker did not start: {}", String::from_utf8_lossy(&out.stderr).trim()))
+}
+
+/// Installs the worker, and the browser it needs unless Playwright already has it.
+pub async fn setup() -> Result<()> {
+    let dir = install().await?;
+    if !browser().await?.ok {
+        println!("Downloading Playwright's headless Chromium");
+        let status = Command::new("npx").args(["playwright", "install", "chromium-headless-shell"]).current_dir(&dir).status().await?;
+        ensure!(status.success(), "Playwright could not install its browser");
+    }
+    match browser().await? {
+        Browser { ok: true, version, .. } => println!("Ready: Chromium {}", version.unwrap_or_default()),
+        Browser { error, .. } => bail!("Chromium does not start: {}", error.unwrap_or_default()),
+    }
+    Ok(())
+}

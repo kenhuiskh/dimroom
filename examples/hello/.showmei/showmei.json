@@ -1,0 +1,12 @@
+{
+  "name": "hello",
+  "baseUrl": "http://localhost:4999",
+  "sizes": [
+    { "id": "phone", "name": "Phone", "width": 360, "height": 740 },
+    { "id": "desktop", "name": "Desktop", "width": 1280, "height": 800, "scale": 1 }
+  ],
+  "variants": [
+    { "id": "guest", "name": "Guest" },
+    { "id": "member", "name": "Member", "session": "echo who=wah" }
+  ]
+}
