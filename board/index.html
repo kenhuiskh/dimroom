@@ -333,6 +333,9 @@ function card(o, inList) {
       el("div", { className: "row" }, btn("再改", async () => { if (!again.value.trim()) return again.focus(); if (await act({ do: "redo", id: o.id, text: again.value }, "交返畀同一個 Claude")) { delete replies[o.id]; look = null; draw(); } })));
   }
   if (lost) n.append(el("p", { className: "quiet", textContent: "呢張單跟開嘅 Claude session 閂咗。開返佢：" }), cmd(command(`--resume ${o.session} "開工"`)));
+  // The list already says this once at its top.
+  if (o.status === "sent" && !lost && !data.sessions.length && !inList) n.append(el("p", { className: "quiet", textContent: "未有 Claude 連住，所以未有人接。開個新 terminal，貼呢句：" }), cmd(command('"開工"')));
+  else if (o.status === "sent" && !lost && data.sessions.length && !data.sessions.some((s) => s.waiting) && !data.orders.some((x) => x.status === "working")) n.append(el("p", { className: "quiet", textContent: "Claude 連住咗，但未等單。去佢個 terminal 講「開工」。" }));
   const row = el("div", { className: "row" }, inList && !look && btn("去呢個畫面", () => { $("#list").hidden = true; ui.size = t.size; go(t.flow, t.state); }),
     o.status === "draft" && btn("交畀 Claude", () => send(o.id), "go"), lost && btn("畀第二個 session 做", () => act({ do: "send", id: o.id, session: null })),
     (o.status === "draft" || (o.status === "sent" && !o.commits.length)) && btn("刪除", () => act({ do: "delete", id: o.id }, "刪咗")));
