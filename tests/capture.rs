@@ -89,3 +89,56 @@ fn a_stopped_app_keeps_the_last_capture() {
     assert_eq!(before, after);
     assert_eq!(std::fs::read_dir(dir).unwrap().count(), 2, "one run and current.json");
 }
+
+fn flow(root: &Path, id: &str, states: &str) {
+    std::fs::write(root.join(format!(".showmei/flows/{id}.json")), format!(r#"{{ "id": "{id}", "name": "{id}", "route": "/", "states": [{states}] }}"#)).unwrap();
+}
+
+/// Every picture the manifest names, by key.
+fn pictures(root: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let (dir, m) = manifest(root);
+    let run = dir.join(m["run"].as_str().unwrap());
+    m["shots"].as_object().unwrap().iter().map(|(k, s)| (k.clone(), std::fs::read(run.join(s["file"].as_str().expect("captured"))).unwrap_or_else(|e| panic!("{k}: {e}")))).collect()
+}
+
+#[test]
+fn two_captures_at_once_keep_all_pictures() {
+    let root = project("together", r#"{ "id": "together", "name": "Home" }"#);
+    let many: Vec<_> = (0..6).map(|i| format!(r#"{{ "id": "s{i}", "name": "S" }}"#)).collect();
+    flow(&root, "g", &many.join(","));
+    let url = app();
+    assert!(showmei(&root, &["capture", "--url", &url]).0.status.success());
+    std::thread::scope(|s| for f in ["g", "f"] {
+        let (root, url) = (&root, &url);
+        s.spawn(move || { let (out, text) = showmei(root, &["capture", "--flow", f, "--url", url]); assert!(out.status.success(), "{text}"); });
+    });
+    assert_eq!(pictures(&root).len(), 14);
+}
+
+#[test]
+fn a_long_page_is_photographed_to_its_end() {
+    let page = r#"<!doctype html><style>body{margin:0}</style><h1>Top</h1><div style="height:1500px"></div><button id="low">Far below</button>"#;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || for stream in listener.incoming() {
+        let mut stream = stream.unwrap();
+        std::thread::spawn(move || { let _ = stream.read(&mut [0; 8192]); let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len()); });
+    });
+    let root = project("long", r#"{ "id": "long", "name": "Home", "whole": true }, { "id": "window", "name": "Window" }"#);
+    let config = root.join(".showmei/showmei.json");
+    std::fs::write(&config, std::fs::read_to_string(&config).unwrap().replace(r#""scale": 1"#, r#""scale": 2"#)).unwrap();
+    assert!(showmei(&root, &["capture", "--url", &url]).0.status.success());
+    let (dir, m) = manifest(&root);
+    let window = &m["shots"]["f/window/a/s"];
+    assert!(window["below"] == true && window.get("height").is_none(), "{window}");
+    let shot = &m["shots"]["f/long/a/s"];
+    let height = shot["height"].as_u64().unwrap();
+    assert!((1500..1700).contains(&height), "{height}");
+    let file = dir.join(m["run"].as_str().unwrap()).join(shot["file"].as_str().unwrap());
+    let pixels = |file: &Path| image_webp::WebPDecoder::new(std::io::Cursor::new(std::fs::read(file).unwrap())).unwrap().dimensions();
+    assert_eq!(pixels(&file), (640, height as u32 * 2), "two pixels for each CSS pixel");
+    assert_eq!(pixels(&file.with_file_name("window.a.s.webp")), (640, 960));
+    let things: serde_json::Value = serde_json::from_slice(&std::fs::read(file.with_extension("json")).unwrap()).unwrap();
+    let low = things.as_array().unwrap().iter().find(|t| t["name"] == "button#low").expect("the button far below is listed");
+    assert!(low["at"][1].as_f64().unwrap() > 0.9);
+}

@@ -40,9 +40,10 @@ A flow opens `route` once, waits for `ready`, and visits its states in order.
 | `steps` | `click`, `fill` with `value`, `press`, or `waitFor`. Selectors are Playwright's |
 | `back` | Steps that return to `from`, such as closing a dialog. Without it, showmei opens the route again and replays the way there |
 | `fresh` | For a state without `from`: `false` means its steps work from any earlier state, so the page is not opened again |
+| `whole` | `true` photographs the whole page, up to 12 windows high, in place of what the window shows. Use it for pages people read by scrolling, such as a home page or an article. Leave it out for app screens: a bar fixed to the window would cover the middle of the picture |
 | `layout` | The kind of screen, for "By layout" |
 
-A flow can also have `group`, and `sizes` or `variants` (lists of ids) to use only some of them. Ids use lowercase letters, digits and hyphens.
+A flow can also have `whole` (for all its states), `group`, and `sizes` or `variants` (lists of ids) to use only some of them. Ids use lowercase letters, digits and hyphens.
 
 When a state fails, the states that start from it are skipped and the rest go on.
 
@@ -54,9 +55,9 @@ Job: `baseUrl`, `outDir`, `jobs` (flows at once), `stepTimeoutMs`, `hide`, `bloc
 
 | Event | Fields |
 |---|---|
-| `shot` | `flow`, `state`, `variant`, `size`, `file` (WebP, relative to `outDir`), `bytes`, `ms` |
+| `shot` | `flow`, `state`, `variant`, `size`, `file` (WebP, relative to `outDir`), `height` (CSS pixels, only for a whole page longer than the window), `below` (`true` when the page goes on below the picture), `bytes`, `ms` |
 | `failed` | `flow`, `state`, `variant`, `size`, `problem` |
 | `fatal` | `problem`. Nothing is saved, and the last capture stays |
 | `done` | none |
 
-Beside each picture the worker writes a `.json` file with the same name: a list of what can be seen there, each with `name` (how the page names the element), `text`, and `at` (x, y, width and height as parts of the window). The board uses it to say what is inside a marked box.
+Beside each picture the worker writes a `.json` file with the same name: a list of what can be seen there, each with `name` (how the page names the element), `text`, and `at` (x, y, width and height as parts of the picture). The board uses it to say what is inside a marked box.

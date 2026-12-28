@@ -41,21 +41,22 @@ enum Cmd {
         /// Only this flow; repeat for more
         #[arg(long = "flow")]
         flows: Vec<String>,
-        /// How many flows to play at once
-        #[arg(long, default_value_t = 4)]
+        /// How many flows to play at once, each in a browser of its own
+        #[arg(long, default_value_t = capture::jobs())]
         jobs: usize,
         /// The app's address, in place of baseUrl
         #[arg(long)]
         url: Option<String>,
     },
-    /// Show the board
+    /// Show the board, without Claude
     Serve {
+        /// The first port to try. Another app's board may have it already
         #[arg(long, default_value_t = 4888)]
         port: u16,
     },
     /// Let an AI session take orders from the board. Claude Code starts this itself: see the README
     Mcp {
-        /// Also show the board here when nothing else uses the port
+        /// The board's port. The next free one is used when another app has it
         #[arg(long, default_value_t = 4888)]
         port: u16,
     },

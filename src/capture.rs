@@ -42,6 +42,9 @@ struct Event {
     #[serde(default)]
     size: String,
     file: Option<String>,
+    height: Option<u32>,
+    #[serde(default)]
+    below: bool,
     problem: Option<String>,
     #[serde(default)]
     bytes: u64,
@@ -87,8 +90,15 @@ pub struct Report {
     pub failed: Vec<(String, String)>,
 }
 
+/// How many flows to play at once, unless the owner says otherwise.
+pub fn jobs() -> usize {
+    std::thread::available_parallelism().map_or(4, |n| n.get().clamp(2, 8))
+}
+
 /// Prints nothing but live progress on a terminal: `showmei mcp` also uses it.
 pub async fn run(project: &Project, options: Options) -> Result<Report> {
+    let captures = project.captures()?;
+    let _turn = store::turn(&captures).await?;
     let started = Instant::now();
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?;
     let url = options.url.as_deref().unwrap_or(&project.config.base_url);
@@ -117,7 +127,6 @@ pub async fn run(project: &Project, options: Options) -> Result<Report> {
         }
     }
 
-    let captures = project.captures()?;
     let run = format!("run-{}", now.as_millis());
     let dir = captures.join(&run);
     std::fs::create_dir_all(&dir)?;
@@ -169,7 +178,7 @@ async fn drive(worker: &std::path::Path, job: &serde_json::Value, total: usize, 
         match e.event.as_str() {
             "shot" | "failed" => {
                 bytes += e.bytes;
-                shots.insert(format!("{}/{}/{}/{}", e.flow, e.state, e.variant, e.size), Shot { file: e.file, problem: e.problem, at, commit: commit.clone() });
+                shots.insert(format!("{}/{}/{}/{}", e.flow, e.state, e.variant, e.size), Shot { file: e.file, height: e.height, below: e.below, problem: e.problem, at, commit: commit.clone() });
                 if live {
                     print!("\r{}/{total}", shots.len());
                     std::io::stdout().flush()?;

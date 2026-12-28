@@ -141,8 +141,22 @@ fn an_order_goes_out_and_comes_back() {
     act(json!({ "do": "undo", "id": 1 }));
     first.call(3, "next_order", json!({}));
     assert!(first.text(5).contains("git revert"));
+
+    // Nothing was taken back, so the board must not say it was, and the owner's next words must arrive.
+    first.call(4, "finish_order", json!({ "id": 1, "note": "Conflict. Keep the size?", "check": "none" }));
+    first.text(5);
+    assert_eq!((&board()["orders"][0]["status"], &board()["orders"][0]["undo"]), (&json!("ready"), &json!(false)));
+    act(json!({ "do": "redo", "id": 1, "text": "Yes, keep the size" }));
+    first.call(5, "next_order", json!({}));
+    let text = first.text(5);
+    assert!(text.contains("owner: 還原") && text.contains("owner: Yes, keep the size") && !text.contains("git revert"), "{text}");
+    first.call(6, "finish_order", json!({ "id": 1, "note": "Kept", "check": "none" }));
+    first.text(5);
+    act(json!({ "do": "undo", "id": 1 }));
+    first.call(7, "next_order", json!({}));
+    assert!(first.text(5).contains("git revert"));
     *page.lock().unwrap() = old;
-    first.call(4, "finish_order", json!({ "id": 1, "note": "Back", "commits": ["def"] }));
+    first.call(8, "finish_order", json!({ "id": 1, "note": "Back", "commits": ["def"] }));
     assert!(first.text(60).contains("0 look different"));
     act(json!({ "do": "accept", "id": 1 }));
     assert_eq!(board()["orders"][0]["status"], "undone");

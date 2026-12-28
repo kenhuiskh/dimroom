@@ -78,6 +78,9 @@ pub struct State {
     /// `false`: the steps also work from any earlier state, so the page need not be opened again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fresh: Option<bool>,
+    /// Photograph the whole page, not only what the window shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole: Option<bool>,
     #[serde(default)]
     pub steps: Vec<Step>,
     /// Steps that return to `from`, such as closing a dialog.
@@ -101,6 +104,9 @@ pub struct Flow {
     pub sizes: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variants: Option<Vec<String>>,
+    /// Photograph the whole page, not only what the window shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole: Option<bool>,
     pub states: Vec<State>,
 }
 
@@ -226,8 +232,8 @@ pub fn init(root: &Path) -> Result<PathBuf> {
     };
     std::fs::write(dir.join("showmei.json"), serde_json::to_string_pretty(&config)? + "\n")?;
     let home = Flow {
-        id: "home".into(), name: "Home".into(), group: None, route: "/".into(), ready: None, sizes: None, variants: None,
-        states: vec![State { id: "home".into(), name: "Home".into(), layout: None, from: None, fresh: None, steps: vec![], back: None }],
+        id: "home".into(), name: "Home".into(), group: None, route: "/".into(), ready: None, sizes: None, variants: None, whole: None,
+        states: vec![State { id: "home".into(), name: "Home".into(), layout: None, from: None, fresh: None, whole: None, steps: vec![], back: None }],
     };
     std::fs::write(dir.join("flows/home.json"), serde_json::to_string_pretty(&home)? + "\n")?;
     Ok(dir)

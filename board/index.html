@@ -54,6 +54,8 @@ textarea { width:100%; min-height:84px; resize:vertical; font:inherit; color:inh
 #stage figure { margin:0; flex:0 1 auto; min-width:0 } #stage figcaption { color:var(--soft); padding-bottom:6px }
 .sheet { position:relative; width:fit-content; touch-action:none; border:1px solid var(--line); border-radius:6px; overflow:hidden } .sheet.draw { cursor:crosshair }
 .sheet img { display:block; max-width:100%; max-height:calc(100vh - var(--head,56px) - 190px); user-select:none; -webkit-user-drag:none }
+/* A long page keeps its real width and scrolls. */
+.sheet.long img { max-height:none; width:min(100%, var(--real)) }
 .box { position:absolute; border:3px solid #e5261d; box-shadow:0 0 0 1px #fff; pointer-events:none } .box.diff { border-style:dashed }
 #panel { border-left:1px solid var(--line); background:var(--panel); overflow:auto; padding:16px 18px 60px }
 #panel h3 { margin:0; font-size:16px } #panel h3 + small { color:var(--soft) } #panel h4 { margin:26px 0 8px; font-size:14px }
@@ -178,7 +180,7 @@ function draw() {
   $("main").hidden = $("#find").hidden = $(".zoom").hidden = !!place; $("#work").hidden = $("#back").hidden = $("#flow").hidden = !place;
   const ready = opened().filter((o) => o.status === "ready").length;
   $("#openlist").textContent = `修改清單 ${opened().length}${ready ? ` · ${ready} 張等你批` : ""}`; $("#openlist").classList.toggle("go", ready > 0);
-  document.title = `${ready ? `(${ready}) ` : ""}showmei 燒味`;
+  document.title = `${ready ? `(${ready}) ` : ""}${config.name} · showmei 燒味`;
   const shots = Object.values(capture?.shots ?? {}), bad = shots.filter((s) => s.problem).length;
   $("#about").textContent = place ? "" : capture ? `${config.name} · ${shots.length - bad} 張${bad ? ` · ${bad} 張去唔到` : ""} · ${new Date(capture.finished * 1000).toLocaleString("zh-HK", { dateStyle: "medium", timeStyle: "short" })}` : `${config.name} · 未影過：行 showmei capture`;
   if (place) { $("#group").hidden = $("#layout").hidden = true; drawWork(flow, size); } else drawAll(size);
@@ -233,11 +235,14 @@ function drawWork(flow, size) {
   drawStage(flow, state, vs, size); drawBoxed(); drawCards();
 }
 
+/** Puts the picture on its sheet. */
+const long = (sheet, shot, size, ...kids) => { sheet.classList.toggle("long", !!shot.height); sheet.style.setProperty("--real", size.width + "px"); sheet.append(...kids.filter(Boolean)); return sheet; };
+
 function drawStage(flow, state, vs, size) {
   const order = look && data.orders.find((o) => o.id === look.id);
   if (order) {
     const key = look.key, change = order.changes.find((c) => c.key === key), shot = shotAt(key), file = shot?.file;
-    const side = (name, address) => el("figure", {}, el("figcaption", { textContent: name }), el("div", { className: "sheet" }, el("img", { src: address, alt: `${name} ${key}` }), change && boxEl(change.area, "diff")));
+    const side = (name, address) => el("figure", {}, el("figcaption", { textContent: name }), long(el("div", { className: "sheet" }), shot, size, el("img", { src: address, alt: `${name} ${key}` }), change && boxEl(change.area, "diff")));
     $("#stage").replaceChildren(...(file ? [side("改之前", url(`/before/${order.id}`, file)), side("改之後", src(shot))] : [el("p", { className: "bad", textContent: shot?.problem ?? "冇相" })]));
     return;
   }
@@ -246,7 +251,7 @@ function drawStage(flow, state, vs, size) {
   $("#stage").replaceChildren(...vs.map((v) => {
     const key = keyOf(flow.id, state.id, v.id, size.id), shot = shotAt(key), area = form().area;
     if (!shot?.file) return el("figure", {}, el("figcaption", { textContent: v.name }), el("p", { className: "bad", textContent: shot ? `去唔到：${shot.problem}` : "未影" }));
-    const sheet = el("div", { className: "sheet draw" }, el("img", { src: src(shot), alt: `${state.name}, ${v.name}`, draggable: false }), area?.key === key && boxEl(area.at));
+    const sheet = long(el("div", { className: "sheet draw" }), shot, size, el("img", { src: src(shot), alt: `${state.name}, ${v.name}`, draggable: false }), area?.key === key && boxEl(area.at));
     sheet.onpointerdown = (ev) => {
       if (ev.button) return;
       ev.preventDefault(); sheet.setPointerCapture(ev.pointerId); drawStage.busy = true;
@@ -263,7 +268,7 @@ function drawStage(flow, state, vs, size) {
         $("#ask").focus();
       };
     };
-    return el("figure", {}, el("figcaption", { textContent: v.name }), sheet);
+    return el("figure", {}, el("figcaption", { textContent: v.name + (shot.below ? " · 呢頁向下仲有，未影到" : "") }), sheet);
   }));
 }
 
@@ -282,11 +287,13 @@ function drawBoxed() {
   $("#unbox").hidden = !a; $("#now").disabled = $("#later").disabled = !$("#ask").value.trim();
 }
 
-/** The picture with the red box drawn on it. */
-async function marked(shot, area) {
+/** The picture with the red box drawn on it. Of a long page, the part around the box: a very tall picture is no use to the AI. */
+async function marked(shot, area, size) {
   const img = new Image(); img.src = src(shot); await img.decode();
-  const c = el("canvas", { width: img.naturalWidth, height: img.naturalHeight }), g = c.getContext("2d"); g.drawImage(img, 0, 0);
-  if (area) { g.strokeStyle = "#e5261d"; g.lineWidth = Math.max(3, c.width / 200); g.strokeRect(area[0] * c.width, area[1] * c.height, area[2] * c.width, area[3] * c.height); }
+  const all = img.naturalHeight, one = shot.height ? all * size.height / shot.height : all, tall = Math.round(Math.min(all, 7000, Math.max(one, area ? area[3] * all + one / 3 : 0)));
+  const top = Math.round(area ? Math.min(all - tall, Math.max(0, (area[1] + area[3] / 2) * all - tall / 2)) : 0);
+  const c = el("canvas", { width: img.naturalWidth, height: tall }), g = c.getContext("2d"); g.drawImage(img, 0, -top);
+  if (area) { g.strokeStyle = "#e5261d"; g.lineWidth = Math.max(3, c.width / 200); g.strokeRect(area[0] * c.width, area[1] * all - top, area[2] * c.width, area[3] * all); }
   return c.toDataURL("image/jpeg", 0.88).split(",")[1];
 }
 
@@ -294,9 +301,9 @@ async function submit(now) {
   const f = form(), text = $("#ask").value.trim(), flow = flowOf(place.flow); if (!text) return;
   const sizes = names(data.config.sizes, flow.sizes), size = sizes.find((s) => s.id === ui.size) ?? sizes[0];
   const [, , variant, z] = (f.area?.key ?? keyOf(place.flow, place.state, shown(flow)[0].id, size.id)).split("/");
-  const shot = shotAt(keyOf(place.flow, place.state, variant, z)), target = { ...place, variant, size: z, area: f.area?.at ?? null, things: f.area?.things.map((t) => t.line) ?? [] };
+  const shot = shotAt(keyOf(place.flow, place.state, variant, z)), target = { ...place, variant, size: z, area: f.area?.at ?? null, things: f.area?.things.map((t) => t.line) ?? [], height: shot?.height ?? null };
   $("#now").disabled = $("#later").disabled = true;
-  const id = await act({ do: "add", target, text, picture: shot?.file ? await marked(shot, f.area?.at) : null });
+  const id = await act({ do: "add", target, text, picture: shot?.file ? await marked(shot, f.area?.at, sizes.find((s) => s.id === z)) : null });
   if (!id) return drawBoxed();
   f.text = ""; f.area = null; keep(); $("#ask").value = "";
   if (now) await send(id); else say("已加入清單");

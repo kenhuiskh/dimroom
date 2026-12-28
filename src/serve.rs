@@ -12,6 +12,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 type Root = Arc<PathBuf>;
 
@@ -111,10 +112,39 @@ async fn picture(dir: &Path, file: &str) -> Response {
     }
 }
 
+/// Where this app's board is, or can be: the port, and whether it is there already.
+/// Each app has a board of its own, so another app's board means trying the next port.
+pub async fn find(root: &Path, first: u16) -> Option<(u16, bool)> {
+    if first == 0 {
+        return Some((0, false));
+    }
+    let mut free = None;
+    for port in first..=first.saturating_add(19) {
+        let Ok(stream) = tokio::net::TcpStream::connect(("127.0.0.1", port)).await else {
+            free = free.or(Some((port, false)));
+            continue;
+        };
+        if tokio::time::timeout(Duration::from_millis(400), whose(stream, port)).await.is_ok_and(|r| r.is_ok_and(|r| Path::new(&r) == root)) {
+            return Some((port, true));
+        }
+    }
+    free
+}
+
+async fn whose(mut stream: tokio::net::TcpStream, port: u16) -> std::io::Result<String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    stream.write_all(format!("GET /api/root HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: close\r\n\r\n").as_bytes()).await?;
+    let mut answer = Vec::new();
+    stream.take(16 << 10).read_to_end(&mut answer).await?;
+    let text = String::from_utf8_lossy(&answer);
+    Ok(text.split_once("\r\n\r\n").filter(|(head, _)| head.starts_with("HTTP/1.1 200")).map(|(_, body)| body.to_string()).unwrap_or_default())
+}
+
 pub fn router(root: PathBuf) -> Router {
     Router::new()
         .route("/", get(|| async { Html(include_str!("../board/index.html")) }))
         .route("/api/board", get(board))
+        .route("/api/root", get(|State(root): State<Root>| async move { root.display().to_string() }))
         .route("/api/orders", post(act).layer(DefaultBodyLimit::max(32 << 20)))
         .route("/shots/{*file}", get(shot))
         .route("/before/{id}/{*file}", get(before))
@@ -128,7 +158,15 @@ pub async fn on(listener: tokio::net::TcpListener, root: PathBuf) -> Result<()> 
 }
 
 pub async fn run(project: &Project, port: u16) -> Result<()> {
+    let port = match find(&project.root, port).await.context("no free port. Choose another with --port")? {
+        (port, true) => {
+            println!("{} is already on the board at http://localhost:{port}", project.config.name);
+            return Ok(());
+        }
+        (port, false) => port,
+    };
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.with_context(|| format!("port {port} is not free. Choose another with --port"))?;
+    let port = listener.local_addr()?.port();
     println!("{} is on the board at http://localhost:{port}  (Ctrl+C stops it)", project.config.name);
     axum::serve(listener, router(project.root.clone())).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await?;
     Ok(())

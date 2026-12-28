@@ -1,7 +1,7 @@
 //! `showmei` on its own: gets everything ready, then becomes the owner's Claude Code session in this terminal.
 //! Claude Code still asks for every permission itself. Nothing here allows a tool in advance.
 use crate::project::{self, Project};
-use crate::worker;
+use crate::{serve, worker};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::os::unix::process::CommandExt;
@@ -18,7 +18,9 @@ pub async fn run(here: &Path, resume: Option<String>) -> Result<()> {
     if !worker::installed()? {
         worker::setup().await?;
     }
-    println!("Board: http://localhost:4888");
+    if let Some((port, _)) = serve::find(&project.root, 4888).await {
+        println!("Board: http://localhost:{port}");
+    }
     let mut claude = Command::new("claude");
     claude.current_dir(&project.root);
     if let Some(id) = resume {

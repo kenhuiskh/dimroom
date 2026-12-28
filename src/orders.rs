@@ -43,8 +43,12 @@ pub struct Target {
     pub state: String,
     pub variant: String,
     pub size: String,
+    /// Parts of the picture, which is taller than the window when `height` is set.
     #[serde(default)]
     pub area: Option<[f64; 4]>,
+    /// The height of a long page's picture, in CSS pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
     /// The elements inside the area, as the page named them.
     #[serde(default)]
     pub things: Vec<String>,
@@ -195,7 +199,8 @@ impl Desk {
         ensure!(!text.trim().is_empty(), "write what is still wrong");
         self.on(id, &[Status::Ready], |o| {
             o.notes.push(Note { who: "you".into(), text: text.trim().into(), at: now() });
-            o.status = Status::Sent;
+            // Whatever came of taking it back, the owner's new words are the order now.
+            (o.status, o.undo) = (Status::Sent, false);
             Ok(())
         })
     }
@@ -213,6 +218,8 @@ impl Desk {
     pub fn undo(&self, id: u32) -> Result<()> {
         let done = self.on(id, &[Status::Ready], |o| {
             o.undo = !o.commits.is_empty();
+            // Part of the story, for the board and for a later round.
+            o.notes.push(Note { who: "you".into(), text: "還原".into(), at: now() });
             o.status = if o.undo { Status::Sent } else { Status::Undone };
             Ok(!o.undo)
         })?;
@@ -268,6 +275,7 @@ impl Desk {
         if dir.join("current.json").is_file() {
             return Ok(());
         }
+        let _still = store::hold(&self.captures)?;
         let Some(m) = store::load(&self.captures) else { return Ok(()) };
         for file in m.shots.values().filter_map(|s| s.file.as_ref()) {
             store::carry(self.captures.join(&m.run).join(file), dir.join(file)).with_context(|| format!("cannot keep {file}"))?;
@@ -291,11 +299,14 @@ impl Desk {
         self.on(id, &[Status::Working], |o| {
             ensure!(o.session.as_deref() == Some(session), "order {id} belongs to another session");
             o.notes.push(Note { who: "ai".into(), text: note.trim().into(), at: now() });
+            let had = o.commits.len();
             for c in commits {
                 if !o.commits.contains(&c) {
                     o.commits.push(c);
                 }
             }
+            // Without a revert commit the change is still in the app, so it must not count as taken back.
+            o.undo &= o.commits.len() > had;
             (o.status, o.checked, o.changes, o.broken) = (Status::Ready, Some(check.what), check.changes, check.broken);
             Ok(())
         })
@@ -352,7 +363,7 @@ pub fn compare(before: (&Path, &Manifest), after: (&Path, &Manifest), keys: Vec<
 fn difference(a: &[u8], b: &[u8]) -> Option<[f64; 4]> {
     let whole = Some([0.0, 0.0, 1.0, 1.0]);
     let (Some((w, h, step, a)), Some((w2, h2, step2, b))) = (pixels(a), pixels(b)) else { return whole };
-    if (w, h, step) != (w2, h2, step2) {
+    if (w, step) != (w2, step2) {
         return whole;
     }
     let (mut count, mut left, mut top, mut right, mut bottom) = (0, w, h, 0, 0);
@@ -363,8 +374,13 @@ fn difference(a: &[u8], b: &[u8]) -> Option<[f64; 4]> {
             (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1));
         }
     }
+    // A long page that grew or shrank differs from there to its end.
+    if h != h2 {
+        (left, right, bottom, count) = (0, w, h2, usize::MAX);
+        top = top.min(h).min(h2 - h2 / 100 - 1);
+    }
     let part = |n: usize, of: usize| n as f64 / of as f64;
-    (count > 12).then(|| [part(left, w), part(top, h), part(right - left, w), part(bottom - top, h)])
+    (count > 12).then(|| [part(left, w), part(top, h2), part(right - left, w), part(bottom - top, h2)])
 }
 
 /// Width, height, bytes per pixel, and the pixels.

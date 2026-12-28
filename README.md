@@ -25,7 +25,7 @@ Then, in your app's folder:
 showmei
 ```
 
-That is all. It adds what is missing and opens Claude Code in the same terminal, already told to start work. In a new app Claude first finds how the app runs, writes the steps to its main screens and takes the pictures. The board is at http://localhost:4888.
+That is all. It adds what is missing and opens Claude Code in the same terminal, already told to start work. In a new app Claude first finds how the app runs, writes the steps to its main screens and takes the pictures. The board is at http://localhost:4888. Each app has its own board: when two are open, the second is at 4889. `showmei` prints the address.
 
 Claude Code asks for its own permissions, as always. Allow showmei's `next_order` and `finish_order` for good, so you are not asked again.
 

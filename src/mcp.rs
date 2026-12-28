@@ -6,7 +6,7 @@ use crate::{capture, serve, store};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -27,6 +27,8 @@ struct Server {
     waiting: AtomicBool,
     /// Only the newest next_order call may take an order.
     newest: AtomicU64,
+    /// Where this app's board is.
+    port: AtomicU16,
     out: UnboundedSender<Value>,
 }
 
@@ -44,7 +46,9 @@ pub async fn run(project: Project, port: u16) -> Result<()> {
     let desk = Desk::open(&project)?;
     let known = std::env::var("CLAUDE_CODE_SESSION_ID").ok().filter(|s| !s.is_empty());
     let (out, mut lines) = unbounded_channel::<Value>();
+    let at = serve::find(&project.root, port).await.map_or(port, |(p, _)| p);
     let server = Arc::new(Server {
+        port: AtomicU16::new(at),
         resumable: known.is_some(),
         session: known.unwrap_or_else(|| format!("no-id-{}", std::process::id())),
         project, desk, out,
@@ -66,12 +70,15 @@ pub async fn run(project: Project, port: u16) -> Result<()> {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     });
-    // The board comes with the session. When another program already shows one, this waits to take over.
-    let root = server.project.root.clone();
+    // The board comes with the session. When another session of this app already shows it, this waits to take over.
+    let (root, s) = (server.project.root.clone(), server.clone());
     let board = tokio::spawn(async move {
         loop {
-            if let Ok(listener) = tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
-                let _ = serve::on(listener, root.clone()).await;
+            if let Some((at, shown)) = serve::find(&root, port).await {
+                s.port.store(at, Ordering::SeqCst);
+                if !shown && let Ok(listener) = tokio::net::TcpListener::bind(("127.0.0.1", at)).await {
+                    let _ = serve::on(listener, root.clone()).await;
+                }
             }
             tokio::time::sleep(Duration::from_secs(3)).await;
         }
@@ -110,12 +117,16 @@ pub async fn run(project: Project, port: u16) -> Result<()> {
 }
 
 impl Server {
+    fn board(&self) -> String {
+        format!("http://localhost:{}", self.port.load(Ordering::SeqCst))
+    }
+
     async fn answer(&self, method: &str, params: &Value) -> Option<Value> {
         Some(match method {
             "initialize" => {
                 let asked = params["protocolVersion"].as_str().unwrap_or_default();
                 let version = if ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"].contains(&asked) { asked } else { "2025-11-25" };
-                json!({ "protocolVersion": version, "capabilities": { "tools": {} }, "instructions": INSTRUCTIONS,
+                json!({ "protocolVersion": version, "capabilities": { "tools": {} }, "instructions": format!("{INSTRUCTIONS} The board is at {}.", self.board()),
                     "serverInfo": { "name": "showmei", "version": env!("CARGO_PKG_VERSION") } })
             }
             "ping" => json!({}),
@@ -138,7 +149,7 @@ impl Server {
 
     async fn next(&self, progress: &Value) -> Result<Vec<Value>> {
         if store::load(&self.project.captures()?).is_none() {
-            return Ok(said(&first_time(&self.project)?));
+            return Ok(said(&first_time(&self.project, &self.board())?));
         }
         let call = self.newest.fetch_add(1, Ordering::SeqCst) + 1;
         self.waiting.store(true, Ordering::SeqCst);
@@ -190,10 +201,11 @@ impl Server {
             "flow" => vec![order.target.flow.clone()],
             other => bail!("check must be flow, all or none, not \"{other}\""),
         };
-        let report = capture::run(&project, capture::Options { flows: flows.clone(), jobs: 6, url: None }).await.context("the order is not finished yet, because the screens could not be photographed")?;
+        let report = capture::run(&project, capture::Options { flows: flows.clone(), jobs: capture::jobs(), url: None }).await.context("the order is not finished yet, because the screens could not be photographed")?;
         let captures = project.captures()?;
         let desk = self.desk.clone();
         let changes = tokio::task::spawn_blocking(move || {
+            let Ok(_still) = store::hold(&captures) else { return vec![] };
             let (Some(before), Some(after)) = (desk.before_manifest(id), store::load(&captures)) else { return vec![] };
             let keys = after.shots.keys().filter(|k| flows.is_empty() || flows.iter().any(|f| k.split('/').next() == Some(f))).cloned().collect();
             orders::compare((&desk.before(id), &before), (&captures.join(&after.run), &after), keys)
@@ -221,7 +233,7 @@ fn said(text: &str) -> Vec<Value> {
 }
 
 /// The answer to next_order while there are no pictures: how to make them.
-fn first_time(project: &Project) -> Result<String> {
+fn first_time(project: &Project, board: &str) -> Result<String> {
     let exe = std::env::current_exe()?;
     Ok(format!("NO PICTURES YET\nThe board of this app is empty, so there are no orders. Make the first pictures. Tell the owner in one line, in their language, what you are doing.\n\
   1. Find out how this app is started and at which address. Start it if it is not running, and set baseUrl in {root}/.showmei/showmei.json. Keep \"name\" as it is.\n\
@@ -229,7 +241,7 @@ fn first_time(project: &Project) -> Result<String> {
   3. If only the starter flow is there, write flows in {root}/.showmei/flows for the main journeys, with every step a user can reach. Read the app's code for routes and selectors. Begin with the three to five most important journeys. If flows are already there, keep them.\n\
   4. Avoid steps that pay, send messages or delete things. Use \"block\" for addresses a capture must not reach.\n\
   5. Run: \"{exe}\" --project \"{root}\" capture\n     Repair the flows until nothing fails.\n\
-  6. Tell the owner the board is ready at http://localhost:4888 and which journeys are not on it yet. Then call next_order again.\n\
+  6. Tell the owner the board is ready at {board} and which journeys are not on it yet. Then call next_order again.\n\
 Do not change the app itself, and do not commit.\n\nHOW FLOWS ARE WRITTEN\n\n{format}", root = project.root.display(), exe = exe.display(), format = include_str!("../docs/format.md")))
 }
 
@@ -237,7 +249,7 @@ fn brief(project: &Project, order: &Order, desk: &Desk) -> String {
     let t = &order.target;
     let mut s = format!("ORDER {}\n", order.id);
     if order.undo {
-        s += &format!("The owner does not want this change. Take back these commits with git revert, newest first: {}\n", order.commits.join(", "));
+        s += &format!("The owner does not want this change. Take back these commits with git revert, newest first: {}\nGive the revert commits to finish_order. Without them the board says the change is still there.\n", order.commits.join(", "));
     } else if order.commits.is_empty() && order.notes.len() == 1 {
         s += &format!("The owner asks: {}\n", order.notes[0].text);
     } else {
@@ -259,7 +271,11 @@ fn brief(project: &Project, order: &Order, desk: &Desk) -> String {
         s += &format!("  Address: {}{}\n", project.config.base_url, f.route);
         if let Some(a) = t.area {
             let px = |v: f64, of: u32| (v * f64::from(of)).round();
-            s += &format!("  Marked with a red box: x {}, y {}, {} wide, {} high (CSS pixels in the window)\n", px(a[0], z.width), px(a[1], z.height), px(a[2], z.width), px(a[3], z.height));
+            let height = t.height.unwrap_or(z.height);
+            s += &format!("  Marked with a red box: x {}, y {}, {} wide, {} high (CSS pixels)\n", px(a[0], z.width), px(a[1], height), px(a[2], z.width), px(a[3], height));
+            if t.height.is_some() {
+                s += &format!("  The page is longer than the window: {height} pixels, and y counts from its top. The picture shows the part around the box.\n");
+            }
         } else {
             s += "  Nothing is marked: the order is about the whole screen.\n";
         }
