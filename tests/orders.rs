@@ -49,7 +49,8 @@ impl Session {
 fn http(port: u16, method: &str, path: &str, extra: &str, body: &str) -> (u16, String) {
     // The board moves to another session when the one that shows it ends, which takes a moment.
     let mut s = (0..80).find_map(|_| TcpStream::connect(("127.0.0.1", port)).ok().or_else(|| { std::thread::sleep(Duration::from_millis(100)); None })).expect("a board");
-    write!(s, "{method} {path} HTTP/1.1\r\nHost: localhost:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n{body}", body.len()).unwrap();
+    // In one go: a board that refuses by the head alone closes the line, and a body still on its way would reset it.
+    s.write_all(format!("{method} {path} HTTP/1.1\r\nHost: localhost:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n{body}", body.len()).as_bytes()).unwrap();
     let mut bytes = Vec::new();
     s.read_to_end(&mut bytes).unwrap();
     let text = String::from_utf8_lossy(&bytes).into_owned();
