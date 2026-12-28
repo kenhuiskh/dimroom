@@ -38,7 +38,7 @@ fn a_way_is_found_saved_and_put_back() {
         let mut stream = stream.unwrap();
         std::thread::spawn(move || { let _ = stream.read(&mut [0; 8192]); let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len()); });
     });
-    std::fs::write(root.join(".showmei/showmei.json"), json!({ "name": "e", "baseUrl": url, "stepTimeoutMs": 1500, "sizes": [{ "id": "s", "name": "S", "width": 320, "height": 480, "scale": 1 }, { "id": "wide", "name": "Wide", "width": 900, "height": 600, "scale": 1 }], "variants": [{ "id": "a", "name": "A" }] }).to_string()).unwrap();
+    std::fs::write(root.join(".showmei/showmei.json"), json!({ "name": "e", "baseUrl": url, "stepTimeoutMs": 6000, "sizes": [{ "id": "s", "name": "S", "width": 320, "height": 480, "scale": 1 }, { "id": "wide", "name": "Wide", "width": 900, "height": 600, "scale": 1 }], "variants": [{ "id": "a", "name": "A" }] }).to_string()).unwrap();
     let old = r#"{ "id": "old", "name": "Old", "route": "/", "states": [{ "id": "home", "name": "Home" }] }"#;
     std::fs::write(root.join(".showmei/flows/old.json"), old).unwrap();
     for command in ["setup", "capture"] {

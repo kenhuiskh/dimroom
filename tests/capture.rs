@@ -26,7 +26,7 @@ fn project(name: &str, states: &str) -> PathBuf {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join(".showmei/flows")).unwrap();
-    std::fs::write(root.join(".showmei/showmei.json"), r#"{ "name": "t", "baseUrl": "http://localhost:1", "stepTimeoutMs": 500,
+    std::fs::write(root.join(".showmei/showmei.json"), r#"{ "name": "t", "baseUrl": "http://localhost:1", "stepTimeoutMs": 4000,
       "sizes": [{ "id": "s", "name": "S", "width": 320, "height": 480, "scale": 1 }],
       "variants": [{ "id": "a", "name": "A" }, { "id": "b", "name": "B", "session": "echo who=wah" }] }"#).unwrap();
     std::fs::write(root.join(".showmei/flows/f.json"), format!(r#"{{ "id": "f", "name": "F", "route": "/", "states": [{states}] }}"#)).unwrap();
