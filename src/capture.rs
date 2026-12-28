@@ -15,7 +15,7 @@ pub struct Options {
     pub flows: Vec<String>,
     pub jobs: usize,
     pub url: Option<String>,
-    /// Selectors of waits that showmei guessed. Those that do not hold everywhere come back in the report.
+    /// Selectors of waits that dimroom guessed. Those that do not hold everywhere come back in the report.
     pub guessed: Vec<String>,
 }
 
@@ -69,7 +69,7 @@ fn parse_session(text: &str) -> Result<Session> {
 
 pub async fn sign_in(project: &Project, variant: &Variant, url: &str) -> Result<Session> {
     let Some(command) = &variant.session else { return Ok(Session::default()) };
-    let out = Command::new("sh").arg("-c").arg(command).current_dir(&project.root).env("SHOWMEI_BASE_URL", url).stdin(Stdio::null()).output().await?;
+    let out = Command::new("sh").arg("-c").arg(command).current_dir(&project.root).env("DIMROOM_BASE_URL", url).stdin(Stdio::null()).output().await?;
     ensure!(out.status.success(), "the session command of \"{}\" failed: {}", variant.id, String::from_utf8_lossy(&out.stderr).trim());
     let session = parse_session(&String::from_utf8_lossy(&out.stdout)).with_context(|| format!("variant \"{}\"", variant.id))?;
     ensure!(session != Session::default(), "the session command of \"{}\" printed nothing", variant.id);
@@ -80,7 +80,7 @@ pub async fn sign_in(project: &Project, variant: &Variant, url: &str) -> Result<
 async fn commit(project: &Project) -> Option<String> {
     let git = |args: &'static [&'static str]| Command::new("git").arg("-C").arg(&project.root).args(args).stderr(Stdio::null()).output();
     let head = git(&["rev-parse", "--short", "HEAD"]).await.ok().filter(|o| o.status.success())?;
-    let dirty = git(&["status", "--porcelain", "--", ".", ":(exclude).showmei"]).await.is_ok_and(|o| !o.stdout.is_empty());
+    let dirty = git(&["status", "--porcelain", "--", ".", ":(exclude).dimroom"]).await.is_ok_and(|o| !o.stdout.is_empty());
     Some(format!("{}{}", String::from_utf8_lossy(&head.stdout).trim(), if dirty { "+" } else { "" }))
 }
 
@@ -99,7 +99,7 @@ pub fn jobs() -> usize {
     std::thread::available_parallelism().map_or(4, |n| n.get().clamp(2, 8))
 }
 
-/// Prints nothing but live progress on a terminal: `showmei mcp` also uses it.
+/// Prints nothing but live progress on a terminal: `dimroom mcp` also uses it.
 pub async fn run(project: &Project, options: Options) -> Result<Report> {
     let captures = project.captures()?;
     let _turn = store::turn(&captures).await?;
@@ -110,7 +110,7 @@ pub async fn run(project: &Project, options: Options) -> Result<Report> {
         ensure!(project.flows.iter().any(|f| f.id == *id), "there is no flow \"{id}\"");
     }
     let wanted: Vec<_> = project.flows.iter().filter(|f| options.flows.is_empty() || options.flows.contains(&f.id)).collect();
-    ensure!(!wanted.is_empty(), "the map is empty. Run \"showmei\" and press 開始探索 on the board, or write a flow in .showmei/flows");
+    ensure!(!wanted.is_empty(), "the map is empty. Run \"dimroom\" and press \"Start exploring\" on the board, or write a flow in .dimroom/flows");
     let worker = crate::worker::install().await?;
 
     let mut sessions: HashMap<&str, Session> = HashMap::new();

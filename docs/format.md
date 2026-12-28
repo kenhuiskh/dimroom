@@ -1,6 +1,6 @@
 # Projects, flows and the worker
 
-## `.showmei/showmei.json`
+## `.dimroom/dimroom.json`
 
 | Field | Meaning |
 |---|---|
@@ -11,11 +11,11 @@
 | `hide` | Selectors of things that are not part of the app, such as a development badge |
 | `block` | Addresses the app must not reach during a capture, as Playwright patterns such as `**/api/save*`. Use it to keep a capture from saving anything |
 | `stepTimeoutMs` | How long a step may wait. 10000 when left out |
-| `walker` | The model of the subagent that walks through the app for 更新地圖. Left out, the AI picks one cheaper than its own; `same` lets the session do it itself |
+| `walker` | The model of the subagent that walks through the app for a new map. Left out, the AI picks one cheaper than its own; `same` lets the session do it itself |
 
-`session` is a shell command that signs in a **test** account. It runs in the app's folder with `SHOWMEI_BASE_URL` set, once per capture, and prints one item per line: `name=value` for a cookie, or `localStorage:name=value`. showmei never stores or prints the values.
+`session` is a shell command that signs in a **test** account. It runs in the app's folder with `DIMROOM_BASE_URL` set, once per capture, and prints one item per line: `name=value` for a cookie, or `localStorage:name=value`. dimroom never stores or prints the values.
 
-## `.showmei/flows/<id>.json`
+## `.dimroom/flows/<id>.json`
 
 ```json
 {
@@ -39,16 +39,17 @@ A flow opens `route` once, waits for `ready`, and visits its states in order.
 |---|---|
 | `from` | The earlier state these steps start from. Give only the steps that are new |
 | `steps` | `click`, `fill` with `value`, `press`, or `waitFor`. Selectors are Playwright's |
-| `back` | Steps that return to `from`, such as closing a dialog. Without it, showmei opens the route again and replays the way there |
+| `back` | Steps that return to `from`, such as closing a dialog. Without it, dimroom opens the route again and replays the way there |
 | `fresh` | For a state without `from`: `false` means its steps work from any earlier state, so the page is not opened again |
 | `whole` | `true` photographs the whole page, up to 12 windows high, in place of what the window shows. Use it for pages people read by scrolling, such as a home page or an article. Leave it out for app screens: a bar fixed to the window would cover the middle of the picture |
+| `chapter` | The part of the journey a screen belongs to. Neighbours with the same words are shown together. Without any chapters, names such as "Part 2 · Question" are split at the dot |
 | `layout` | The kind of screen in plain words, such as form or wrong answer. The board filters by it, so use few: about ten for the whole app |
 
-A flow can also have `whole` (for all its states), `group`, and `sizes` or `variants` (lists of ids) to use only some of them. Ids use lowercase letters, digits and hyphens.
+A flow can also have `group` (the part of the app), `summary` (one sentence for the owner), `cover` (the id of the state whose picture stands for the flow), `whole` (for all its states), and `sizes` or `variants` (lists of ids) to use only some of them. Ids use lowercase letters, digits and hyphens.
 
 When a state fails, the states that start from it are skipped and the rest go on.
 
-Claude writes these files with the `explore` tool of `showmei mcp`, which saves only steps that worked in a real browser. You can also write them by hand.
+Claude writes these files with the `explore` tool of `dimroom mcp`, which saves only steps that worked in a real browser. You can also write them by hand.
 
 ## Worker protocol
 

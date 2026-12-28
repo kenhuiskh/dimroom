@@ -1,4 +1,4 @@
-//! `showmei` on its own: gets everything ready, then becomes the owner's Claude Code session in this terminal.
+//! `dimroom` on its own: gets everything ready, then becomes the owner's Claude Code session in this terminal.
 //! Claude Code still asks for every permission itself. Nothing here allows a tool in advance.
 use crate::project::{self, Project};
 use crate::{serve, worker};
@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+/// What a session is told to begin with.
+pub const BEGIN: &str = "開工 · Start work";
+
 pub async fn run(here: &Path, resume: Option<String>) -> Result<()> {
     // The tools first, so that a missing one leaves nothing behind in the app.
     let claude = Command::new("claude").arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status();
@@ -16,7 +19,8 @@ pub async fn run(here: &Path, resume: Option<String>) -> Result<()> {
     worker::setup().await?;
     // Resolves "." and links, so one app is always the same project.
     let here = here.canonicalize().with_context(|| format!("there is no folder {}", here.display()))?;
-    if !here.ancestors().any(|d| d.join(".showmei/showmei.json").is_file()) {
+    // Finding it also moves a project from before the new name.
+    if Project::find(&here).is_err() && !here.ancestors().any(|d| d.join(".dimroom/dimroom.json").is_file()) {
         ensure!(std::env::home_dir().is_none_or(|h| h != here), "this is your home folder. Go to your app's folder first");
         println!("Added {}", project::init(&here)?.display());
     }
@@ -32,10 +36,10 @@ pub async fn run(here: &Path, resume: Option<String>) -> Result<()> {
         claude.args(["--resume", &id]);
     }
     // The words come first: --mcp-config takes every plain argument after it.
-    claude.arg("開工");
+    claude.arg(BEGIN);
     if !connected(&project.root) {
         // Given for this session only, so the app needs no .mcp.json. The timeout lets Claude wait for hours.
-        let server = json!({ "mcpServers": { "showmei": { "command": std::env::current_exe()?, "args": ["--project", project.root, "mcp"], "timeout": 100_000_000 } } });
+        let server = json!({ "mcpServers": { "dimroom": { "command": std::env::current_exe()?, "args": ["--project", project.root, "mcp"], "timeout": 100_000_000 } } });
         claude.args(["--mcp-config", &server.to_string()]);
     }
     Err(claude.exec()).context("Claude Code did not start")
@@ -54,17 +58,17 @@ pub async fn open(root: &Path, session: u32) {
     }
 }
 
-/// The app's own .mcp.json already has showmei.
+/// The app's own .mcp.json already has dimroom.
 fn connected(root: &Path) -> bool {
-    std::fs::read(root.join(".mcp.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).is_some_and(|v| v["mcpServers"]["showmei"].is_object())
+    std::fs::read(root.join(".mcp.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).is_some_and(|v| v["mcpServers"]["dimroom"].is_object())
 }
 
-/// What to type in a terminal to start showmei: its name, or its path when it is not installed.
+/// What to type in a terminal to start dimroom: its name, or its path when it is not installed.
 pub fn command() -> String {
-    let on_path = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("showmei").is_file()));
+    let on_path = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("dimroom").is_file()));
     if on_path {
-        return "showmei".into();
+        return "dimroom".into();
     }
-    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("showmei"));
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("dimroom"));
     format!("'{}'", exe.display().to_string().replace('\'', r"'\''"))
 }

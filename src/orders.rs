@@ -83,6 +83,12 @@ pub struct Order {
     pub id: u32,
     #[serde(default)]
     pub kind: Kind,
+    /// A map order that only gives the screens better names and chapters.
+    #[serde(default)]
+    pub tidy: bool,
+    /// The board's language when a map order was sent: `en`, `zh` or `yue`. Names on the map are written in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     pub target: Target,
     pub status: Status,
     /// The session that does it, or did it last. Its follow-ups go back to the same one.
@@ -125,7 +131,7 @@ pub struct Check {
 impl Order {
     fn new(id: u32, target: Target, text: &str) -> Self {
         let notes = vec![Note { who: "you".into(), text: text.into(), at: now() }];
-        Self { id, kind: Kind::Screen, target, status: Status::Draft, session: None, notes, undo: false, commits: vec![], checked: None, changes: vec![], broken: vec![], moves: Moves::default(), taken: 0, took: 0, tokens: vec![] }
+        Self { id, kind: Kind::Screen, tidy: false, language: None, target, status: Status::Draft, session: None, notes, undo: false, commits: vec![], checked: None, changes: vec![], broken: vec![], moves: Moves::default(), taken: 0, took: 0, tokens: vec![] }
     }
 }
 
@@ -135,10 +141,13 @@ struct Book {
     orders: Vec<Order>,
 }
 
-/// A Claude session that has showmei connected.
+/// An AI session that has dimroom connected.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
     pub id: String,
+    /// The program it runs in, as the owner knows it.
+    #[serde(default)]
+    pub client: String,
     /// Whether `claude --resume` can open it again.
     pub resumable: bool,
     pub waiting: bool,
@@ -207,12 +216,12 @@ impl Desk {
     // What the owner does.
 
     /// Asks for the map to be brought up to date. One at a time: a second would redo the first.
-    pub fn map(&self, text: &str, session: Option<String>) -> Result<u32> {
+    pub fn map(&self, text: &str, session: Option<String>, tidy: bool, language: Option<String>) -> Result<u32> {
         self.change(|book| {
-            ensure!(!book.orders.iter().any(|o| o.kind == Kind::Map && !matches!(o.status, Status::Accepted | Status::Undone)), "上一張更新地圖嘅單未完");
+            ensure!(!book.orders.iter().any(|o| o.kind == Kind::Map && !matches!(o.status, Status::Accepted | Status::Undone)), "the last map order is not finished yet");
             book.last += 1;
-            let text = if text.trim().is_empty() { "更新地圖" } else { text.trim() };
-            book.orders.push(Order { kind: Kind::Map, status: Status::Sent, session, ..Order::new(book.last, Target::default(), text) });
+            let text = if text.trim().is_empty() { "Bring the map up to date" } else { text.trim() };
+            book.orders.push(Order { kind: Kind::Map, tidy, language, status: Status::Sent, session, ..Order::new(book.last, Target::default(), text) });
             Ok(book.last)
         })
     }
@@ -265,17 +274,17 @@ impl Desk {
     }
 
     /// Asks the session to take its commits back. Without any, there is nothing to take back.
-    pub fn undo(&self, id: u32) -> Result<()> {
+    pub fn undo(&self, id: u32, text: Option<&str>) -> Result<()> {
         let done = self.on(id, &[Status::Ready], |o| {
             if o.kind == Kind::Map {
-                // The flows are showmei's own files, so it puts them back itself.
+                // The flows are dimroom's own files, so it puts them back itself.
                 self.old_map(id)?;
                 o.status = Status::Undone;
                 return Ok(true);
             }
             o.undo = !o.commits.is_empty();
             // Part of the story, for the board and for a later round.
-            o.notes.push(Note { who: "you".into(), text: "還原".into(), at: now() });
+            o.notes.push(Note { who: "you".into(), text: text.unwrap_or("Take this change back").into(), at: now() });
             o.status = if o.undo { Status::Sent } else { Status::Undone };
             Ok(!o.undo)
         })?;

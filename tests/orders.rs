@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const BIN: &str = env!("CARGO_BIN_EXE_showmei");
+const BIN: &str = env!("CARGO_BIN_EXE_dimroom");
 
 struct Session {
     child: Child,
@@ -18,14 +18,14 @@ struct Session {
 
 impl Session {
     fn open(root: &Path, home: &Path, port: u16, id: &str) -> Self {
-        let mut child = Command::new(BIN).args(["mcp", "--port", &port.to_string()]).current_dir(root).env_remove("CLAUDE_PROJECT_DIR").env("CLAUDE_CODE_SESSION_ID", id).env("CLAUDE_CONFIG_DIR", home.join("claude")).env("SHOWMEI_HOME", home).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut child = Command::new(BIN).args(["mcp", "--port", &port.to_string()]).current_dir(root).env_remove("CLAUDE_PROJECT_DIR").env("CLAUDE_CODE_SESSION_ID", id).env("CLAUDE_CONFIG_DIR", home.join("claude")).env("DIMROOM_HOME", home).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let (tx, lines) = channel();
         let out = BufReader::new(child.stdout.take().unwrap());
         // A line that is not JSON would break a real client, so it breaks this one.
         std::thread::spawn(move || out.lines().map_while(Result::ok).for_each(|l| { let _ = tx.send(serde_json::from_str(&l).expect("only JSON on standard output")); }));
         let mut s = Self { input: child.stdin.take(), child, lines };
         s.send(json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }));
-        assert_eq!(s.reply(5).unwrap()["result"]["serverInfo"]["name"], "showmei");
+        assert_eq!(s.reply(5).unwrap()["result"]["serverInfo"]["name"], "dimroom");
         s
     }
     fn send(&mut self, v: Value) {
@@ -65,7 +65,7 @@ fn an_order_goes_out_and_comes_back() {
     for part in ["orders", "captures"] {
         let _ = std::fs::remove_dir_all(home.join(part));
     }
-    std::fs::create_dir_all(root.join(".showmei/flows")).unwrap();
+    std::fs::create_dir_all(root.join(".dimroom/flows")).unwrap();
 
     // An app whose page the "AI" can change.
     let page = Arc::new(Mutex::new(r#"<!doctype html><button id="go">Go</button><p>Same</p>"#.to_string()));
@@ -79,9 +79,9 @@ fn an_order_goes_out_and_comes_back() {
             let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
         });
     });
-    std::fs::write(root.join(".showmei/showmei.json"), json!({ "name": "o", "baseUrl": url, "sizes": [{ "id": "s", "name": "S", "width": 320, "height": 480, "scale": 1 }], "variants": [{ "id": "a", "name": "A" }] }).to_string()).unwrap();
-    std::fs::write(root.join(".showmei/flows/f.json"), r#"{ "id": "f", "name": "F", "route": "/", "states": [{ "id": "home", "name": "Home" }] }"#).unwrap();
-    let run = |args: &[&str]| assert!(Command::new(BIN).arg("--project").arg(&root).args(args).env("SHOWMEI_HOME", &home).status().unwrap().success());
+    std::fs::write(root.join(".dimroom/dimroom.json"), json!({ "name": "o", "baseUrl": url, "sizes": [{ "id": "s", "name": "S", "width": 320, "height": 480, "scale": 1 }], "variants": [{ "id": "a", "name": "A" }] }).to_string()).unwrap();
+    std::fs::write(root.join(".dimroom/flows/f.json"), r#"{ "id": "f", "name": "F", "route": "/", "states": [{ "id": "home", "name": "Home" }] }"#).unwrap();
+    let run = |args: &[&str]| assert!(Command::new(BIN).arg("--project").arg(&root).args(args).env("DIMROOM_HOME", &home).status().unwrap().success());
     run(&["setup"]);
     run(&["capture"]);
 
@@ -157,7 +157,7 @@ fn an_order_goes_out_and_comes_back() {
     act(json!({ "do": "redo", "id": 1, "text": "Yes, keep the size" }));
     first.call(5, "next_order", json!({}));
     let text = first.text(5);
-    assert!(text.contains("owner: 還原") && text.contains("owner: Yes, keep the size") && !text.contains("git revert"), "{text}");
+    assert!(text.contains("owner: Take this change back") && text.contains("owner: Yes, keep the size") && !text.contains("git revert"), "{text}");
     first.call(6, "finish_order", json!({ "id": 1, "note": "Kept", "check": "none" }));
     first.text(5);
     act(json!({ "do": "undo", "id": 1 }));

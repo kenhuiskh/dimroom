@@ -4,7 +4,7 @@ use crate::explore::{self, Explorer};
 use crate::orders::{self, Check, Desk, Kind, Moves, Order, Session};
 use crate::project::{self, Project, Step};
 use crate::{capture, serve, store};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
@@ -14,7 +14,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::AbortHandle;
 
-const INSTRUCTIONS: &str = "showmei is a board with a picture of every screen of this app. Its owner marks screens there and sends you orders. \
+const INSTRUCTIONS: &str = "dimroom is a board with a picture of every screen of this app. Its owner marks screens there and sends you orders. \
 When the owner says 開工, 做單, \"start work\" or similar, call next_order. It stays open, for hours if need be, until an order arrives: that is normal, so do not poll it or call it twice. \
 In a new app it waits too: the board asks the owner first. \
 If it moves to the background, end your turn; the order wakes you. Do the order, call finish_order, then call next_order again, until the owner tells you to stop. \
@@ -25,6 +25,8 @@ struct Server {
     desk: Desk,
     session: String,
     resumable: bool,
+    /// The program at the other end, which it names when it connects.
+    client: Mutex<String>,
     waiting: AtomicBool,
     /// Only the newest next_order call may take an order.
     newest: AtomicU64,
@@ -53,6 +55,7 @@ pub async fn run(project: Project, port: u16) -> Result<()> {
     let server = Arc::new(Server {
         port: AtomicU16::new(at),
         explorer: tokio::sync::Mutex::new(None),
+        client: Mutex::new(if known.is_some() { "Claude" } else { "AI" }.into()),
         resumable: known.is_some(),
         session: known.unwrap_or_else(|| format!("no-id-{}", std::process::id())),
         project, desk, out,
@@ -70,7 +73,7 @@ pub async fn run(project: Project, port: u16) -> Result<()> {
     let s = server.clone();
     let alive = tokio::spawn(async move {
         loop {
-            let _ = s.desk.here(&Session { id: s.session.clone(), resumable: s.resumable, waiting: s.waiting.load(Ordering::SeqCst), seen: orders::now() });
+            let _ = s.desk.here(&Session { id: s.session.clone(), client: s.client.lock().unwrap().clone(), resumable: s.resumable, waiting: s.waiting.load(Ordering::SeqCst), seen: orders::now() });
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     });
@@ -107,7 +110,7 @@ pub async fn run(project: Project, port: u16) -> Result<()> {
             all.lock().unwrap().remove(&id.to_string());
             let _ = s.out.send(match answer {
                 Some(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-                None => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("showmei does not have {method}") } }),
+                None => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("dimroom does not have {method}") } }),
             });
         });
         held.insert(key, task.abort_handle());
@@ -129,19 +132,25 @@ impl Server {
         Some(match method {
             "initialize" => {
                 let asked = params["protocolVersion"].as_str().unwrap_or_default();
+                if let Some(name) = params["clientInfo"]["name"].as_str() {
+                    *self.client.lock().unwrap() = known_as(name);
+                }
                 let version = if ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"].contains(&asked) { asked } else { "2025-11-25" };
-                json!({ "protocolVersion": version, "capabilities": { "tools": {} }, "instructions": format!("{INSTRUCTIONS} The board is at {}.", self.board()),
-                    "serverInfo": { "name": "showmei", "version": env!("CARGO_PKG_VERSION") } })
+                json!({ "protocolVersion": version, "capabilities": { "tools": {}, "prompts": {} }, "instructions": format!("{INSTRUCTIONS} The board is at {}.", self.board()),
+                    "serverInfo": { "name": "dimroom", "version": env!("CARGO_PKG_VERSION") } })
             }
             "ping" => json!({}),
             "tools/list" => tools(),
+            // In Claude Code this is the command /mcp__dimroom__start.
+            "prompts/list" => json!({ "prompts": [{ "name": "start", "title": "開工 · Start work", "description": "Wait for orders from the board" }] }),
+            "prompts/get" => json!({ "messages": [{ "role": "user", "content": { "type": "text", "text": crate::start::BEGIN } }] }),
             "tools/call" => {
                 let args = &params["arguments"];
                 let result = match params["name"].as_str().unwrap_or_default() {
                     "next_order" => self.next(&params["_meta"]["progressToken"]).await,
                     "explore" => explore::answer(&mut *self.explorer.lock().await, &self.project.root, args).await,
                     "finish_order" => self.finish(args).await,
-                    other => Err(anyhow::anyhow!("showmei has no tool \"{other}\"")),
+                    other => Err(anyhow::anyhow!("dimroom has no tool \"{other}\"")),
                 };
                 match result {
                     Ok(content) => json!({ "content": content }),
@@ -236,6 +245,11 @@ impl Server {
     /// Photographs what the new map has and the board does not, and works out what came and went.
     async fn finish_map(&self, order: &Order, project: &Project, note: &str) -> Result<Vec<Value>> {
         let captures = project.captures()?;
+        let was = Project { root: project.root.clone(), config: project.config.clone(), flows: project::flows(&self.desk.before(order.id).join("flows"))? };
+        if order.tidy {
+            let changed = beyond_names(&was, project)?;
+            ensure!(changed.is_empty(), "the order is not finished yet: it is only about names, but more than that is different in {}. The files from before are in {}", changed.join(", "), self.desk.before(order.id).join("flows").display());
+        }
         let shots = || store::load(&captures).map(|m| m.shots).unwrap_or_default();
         let have = shots();
         let screens = |p: &Project| p.flows.iter().flat_map(|f| f.states.iter().map(|s| format!("{}/{}", f.id, s.id))).collect::<BTreeSet<_>>();
@@ -244,7 +258,7 @@ impl Server {
             capture::run(project, capture::Options { flows: new, jobs: capture::jobs(), ..Default::default() }).await.context("the order is not finished yet, because the screens could not be photographed")?;
         }
         let now = screens(project);
-        let old = screens(&Project { root: project.root.clone(), config: project.config.clone(), flows: project::flows(&self.desk.before(order.id).join("flows"))? });
+        let old = screens(&was);
         let moves = Moves { added: now.difference(&old).cloned().collect(), removed: old.difference(&now).cloned().collect() };
         let broken: Vec<String> = shots().iter().filter(|(k, _)| k.rsplitn(3, '/').last().is_some_and(|s| now.contains(s))).filter_map(|(k, s)| Some(format!("{k}: {}", s.problem.as_ref()?))).collect();
         let mut text = format!("The map has {} new screens, and {} left it.\n", moves.added.len(), moves.removed.len());
@@ -255,6 +269,32 @@ impl Server {
         text += "The owner sees the new map now. Call next_order again.";
         Ok(said(&text))
     }
+}
+
+/// A client's own name for itself, as its users say it.
+fn known_as(client: &str) -> String {
+    let plain = client.to_lowercase();
+    [("claude", "Claude"), ("codex", "Codex"), ("gemini", "Gemini"), ("opencode", "OpenCode"), ("cursor", "Cursor")].iter().find(|(id, _)| plain.contains(id)).map_or(client, |(_, name)| name).chars().take(24).collect()
+}
+
+/// The flows where something other than the words for the owner is different.
+fn beyond_names(old: &Project, new: &Project) -> Result<Vec<String>> {
+    let bare = |p: &Project| -> Result<std::collections::BTreeMap<String, Value>> {
+        p.flows.iter().map(|f| {
+            let mut v = serde_json::to_value(f)?;
+            for name in ["name", "group", "summary", "cover"] {
+                v.as_object_mut().context("not a flow")?.remove(name);
+            }
+            for s in v["states"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) {
+                for name in ["name", "layout", "chapter"] {
+                    s.remove(name);
+                }
+            }
+            Ok((f.id.clone(), v))
+        }).collect()
+    };
+    let (old, new) = (bare(old)?, bare(new)?);
+    Ok(old.keys().chain(new.keys()).collect::<BTreeSet<_>>().into_iter().filter(|id| old.get(*id) != new.get(*id)).cloned().collect())
 }
 
 fn said(text: &str) -> Vec<Value> {
@@ -278,23 +318,55 @@ fn walker(project: &Project) -> String {
 const FIND_THE_WAY: &str = "  Use the explore tool for every flow you add or repair: its first call is explore with do \"open\". It opens the app, shows what each step leads to, and saves only steps that worked. Never write steps from the code alone.\n\
   A flow is one journey, in the order a user meets its screens. Keep every screen that looks different: each step, dialog, wrong answer, empty and finished state.\n\
   The same flow plays in every size and language, so choose selectors that do not contain words.\n\
-  Avoid steps that pay, send messages or delete things. Use \"block\" in showmei.json for addresses a capture must not reach.\n\
-  The owner looks at the board, and may not read code. Write every name in the owner's language, as a person would say it: never an id, a file name or a component name.\n\
+  Avoid steps that pay, send messages or delete things. Use \"block\" in dimroom.json for addresses a capture must not reach.\n";
+
+/// The words the owner finds a screen by.
+const NAMES: &str = "  The owner looks at the board, and may not read code. Write every name as a person would say it: never an id, a file name or a component name.\n\
   group: the part of the app a flow belongs to. The board shows one section for each.\n\
+  flow name: what the user does or where they are, in a few words. A number the app itself shows, such as Case 7, may stay in front.\n\
+  summary: one short sentence about the flow: what the user gets done.\n\
+  cover: the id of the screen that best tells this flow from the others. Not a title or loading screen that looks alike in every flow.\n\
+  chapter: for a flow with more than about eight screens, the part of the journey a screen belongs to, in two to six words that say what happens there, not \"Part 3\". Neighbours that serve one purpose have the same chapter, word for word: a question stays with its hints, wrong answers and right answer. Three to nine screens is a good length.\n\
+  screen name: what is special about this screen, in a few words. Do not repeat the flow or the chapter.\n\
   layout: the kind of screen, such as form, list, question or wrong answer. The owner filters by it, so use few kinds, about ten for the whole app, and use the ones below again. It does not say which part or component the screen belongs to.\n";
 
+/// Which language the names are in.
+fn tongue(order: &Order) -> &'static str {
+    match order.language.as_deref() {
+        Some("en") => "  Write the names in English.\n",
+        Some("zh") => "  Write the names in Hong Kong written Chinese (書面語), as in a Hong Kong textbook or website. Not spoken Cantonese.\n",
+        Some("yue") => "  Write the names in everyday Hong Kong Cantonese, plain and short, as people there say it.\n",
+        _ => "  Write the names in the language the owner writes in.\n",
+    }
+}
+
+/// Better words for the screens that are there already. No browser, so it is far cheaper than a walk.
+fn tidy_brief(project: &Project, order: &Order) -> String {
+    let mut s = format!("ORDER {}: TIDY THE NAMES ON THE MAP\nThe owner finds screens by a list of flows, chapters and screens. Make it easy to read for someone who does not know the code.\n", order.id);
+    for n in &order.notes {
+        s += &format!("  {}: {}\n", if n.who == "you" { "owner" } else { "you" }, n.text);
+    }
+    let pictures = project.captures().ok().and_then(|c| Some(c.join(store::load(&c)?.run)));
+    s += &format!("\nWHAT TO DO\n  Edit the files in {}. Do not use explore and do not start the app.\n  \
+  In each flow you may change only name, group, summary and cover, and in each state only name, layout and chapter. Keep every id, step and the order of the states: finish_order checks this.\n  \
+  Know what a screen shows before you name it. Read the app's own texts and data for it{}. Look at a picture only when the texts do not tell you.\n\nRULES\n{NAMES}{}  \
+  Kinds of screen (layout) now: {}\n  Do not change the app, and do not commit.\n  Then call finish_order with one or two sentences about what is easier to find now.",
+        project.flows_dir().display(), pictures.map_or(String::new(), |p| format!(". The pictures are in {}", p.display())), tongue(order), project.kinds().join(", "));
+    s
+}
+
 fn map_brief(project: &Project, order: &Order) -> String {
-    let mut s = format!("ORDER {}: BRING THE MAP UP TO DATE\nThe map is .showmei/flows: the journeys the board shows.\n", order.id);
+    let mut s = format!("ORDER {}: BRING THE MAP UP TO DATE\nThe map is .dimroom/flows: the journeys the board shows.\n", order.id);
     for n in &order.notes {
         s += &format!("  {}: {}\n", if n.who == "you" { "owner" } else { "you" }, n.text);
     }
     let shots = project.captures().ok().and_then(|c| store::load(&c)).map(|m| m.shots).unwrap_or_default();
     if project.flows.is_empty() {
         s += &format!("\nTHIS IS THE FIRST MAP\n\
-  Find out how this app is started and at which address. Start it if it is not running, and set baseUrl in {0}/.showmei/showmei.json. Keep \"name\" as it is.\n\
-  If screens need a sign-in, set \"session\" with a test account the project already has. Never use a real account, and never write a password into .showmei. If there is no test account, map what can be seen without one, and ask in your note.\n\
+  Find out how this app is started and at which address. Start it if it is not running, and set baseUrl in {0}/.dimroom/dimroom.json. Keep \"name\" as it is.\n\
+  If screens need a sign-in, set \"session\" with a test account the project already has. Never use a real account, and never write a password into .dimroom. If there is no test account, map what can be seen without one, and ask in your note.\n\
   Unless the owner asks for more, begin with the three to five most important journeys and the main pages.\n\
-  The fields of showmei.json are explained below, under HOW IT IS WRITTEN.\n", project.root.display());
+  The fields of dimroom.json are explained below, under HOW IT IS WRITTEN.\n", project.root.display());
     }
     s += "\nON THE MAP NOW\n";
     for f in &project.flows {
@@ -313,9 +385,9 @@ fn map_brief(project: &Project, order: &Order) -> String {
     s += &format!("\nWHAT TO DO\n\
   1. Find out what the app has now: its pages, and its journeys. Read the routes and the data they show.\n\
   2. Compare that with the map. Add what is missing, repair what is not reached, and delete the file of a flow whose page is gone.\n\
-  3. If the app has many items of one kind, such as lessons or products, and the owner did not ask for all of them, add only the ones that look or work differently. Say in your note which you left out.\n\nWHO WALKS\n{}\nRULES\n{FIND_THE_WAY}  \
-  Change only files in {}/.showmei. Do not change the app, and do not commit.\n  The app must be running at {}; start it if it is not.\n  \
-  Then call finish_order with a short note: what you added, repaired and took off. If you need a decision first, call it with your question.", walker(project), project.root.display(), project.config.base_url);
+  3. If the app has many items of one kind, such as lessons or products, and the owner did not ask for all of them, add only the ones that look or work differently. Say in your note which you left out.\n\nWHO WALKS\n{}\nRULES\n{FIND_THE_WAY}{NAMES}{}  \
+  Change only files in {}/.dimroom. Do not change the app, and do not commit.\n  The app must be running at {}; start it if it is not.\n  \
+  Then call finish_order with a short note: what you added, repaired and took off. If you need a decision first, call it with your question.", walker(project), tongue(order), project.root.display(), project.config.base_url);
     if project.flows.is_empty() {
         s += &format!("\n\nHOW IT IS WRITTEN\n\n{}", include_str!("../docs/format.md").split("## Worker protocol").next().unwrap_or_default());
     }
@@ -324,7 +396,7 @@ fn map_brief(project: &Project, order: &Order) -> String {
 
 fn brief(project: &Project, order: &Order, desk: &Desk) -> String {
     if order.kind == Kind::Map {
-        return map_brief(project, order);
+        return if order.tidy { tidy_brief(project, order) } else { map_brief(project, order) };
     }
     let t = &order.target;
     let mut s = format!("ORDER {}\n", order.id);
@@ -360,7 +432,7 @@ fn brief(project: &Project, order: &Order, desk: &Desk) -> String {
             s += "  Nothing is marked: the order is about the whole screen.\n";
         }
         let steps: Vec<String> = st.steps.iter().map(|x: &Step| serde_json::to_string(x).unwrap_or_default()).collect();
-        s += &format!("  Reached by .showmei/flows/{}.json, state \"{}\"{}{}\n", f.id, st.id, st.from.as_ref().map_or(String::new(), |x| format!(", after \"{x}\"")), if steps.is_empty() { String::new() } else { format!(", with {}", steps.join(", ")) });
+        s += &format!("  Reached by .dimroom/flows/{}.json, state \"{}\"{}{}\n", f.id, st.id, st.from.as_ref().map_or(String::new(), |x| format!(", after \"{x}\"")), if steps.is_empty() { String::new() } else { format!(", with {}", steps.join(", ")) });
     }
     if !t.things.is_empty() {
         s += "\nINSIDE THE BOX\n";
@@ -372,20 +444,20 @@ fn brief(project: &Project, order: &Order, desk: &Desk) -> String {
     if picture.is_file() {
         s += &format!("\nThe picture is below, and at {}\n", picture.display());
     }
-    s += &format!("\nRULES\n  Work only in {}. Follow this project's own instructions.\n  Change only what the order asks. Think of the other sizes and languages of this screen.\n  If the change breaks a step in .showmei/flows, repair that flow.\n  Commit this order's work on the current branch as its own commit. Do not push, merge or deploy.\n  The app must be running at {} when you call finish_order; start it if it is not.\n  If you cannot do the order or need a decision, change nothing and call finish_order with check \"none\" and your question.\n  Then call finish_order. Use check \"all\" if you changed something other flows share.", project.root.display(), project.config.base_url);
+    s += &format!("\nRULES\n  Work only in {}. Follow this project's own instructions.\n  Change only what the order asks. Think of the other sizes and languages of this screen.\n  If the change breaks a step in .dimroom/flows, repair that flow.\n  Commit this order's work on the current branch as its own commit. Do not push, merge or deploy.\n  The app must be running at {} when you call finish_order; start it if it is not.\n  If you cannot do the order or need a decision, change nothing and call finish_order with check \"none\" and your question.\n  Then call finish_order. Use check \"all\" if you changed something other flows share.", project.root.display(), project.config.base_url);
     s
 }
 
 fn tools() -> Value {
     json!({ "tools": [
-        { "name": "next_order", "description": "Wait for the owner's next order from the showmei board and take it. Stays open until one arrives, which can take hours. Call it once.",
+        { "name": "next_order", "description": "Wait for the owner's next order from the dimroom board and take it. Stays open until one arrives, which can take hours. Call it once.",
           "inputSchema": { "type": "object", "properties": {} } },
         { "name": "explore", "description": "Find your way through the app in a real browser, and save the way as a flow for the board. One window stays open between calls. Each answer has a picture and the controls on the page, with selectors.\n\
 open: open a route, or an existing flow to extend or repair.\n\
 step: do steps on the page. Only steps that worked are remembered. With id and name it also keeps the page they lead to, which saves a call.\n\
-keep: the page now is a screen for the board. Give it an id and a name. showmei adds a wait for something new on the page if your steps do not end with one.\n\
+keep: the page now is a screen for the board. Give it an id and a name. dimroom adds a wait for something new on the page if your steps do not end with one.\n\
 goto: return to a kept screen, to go another way from there.\n\
-save: write the flow and photograph it in every size and language. Give id, name and group for a new flow.",
+save: write the flow and photograph it in every size and language. Give id, name, group, summary and cover for a new flow.",
           "inputSchema": { "type": "object", "required": ["do"], "properties": {
               "do": { "type": "string", "enum": ["open", "step", "keep", "goto", "save"] },
               "route": { "type": "string", "description": "open: a path such as /cart" },
@@ -397,9 +469,12 @@ save: write the flow and photograph it in every size and language. Give id, name
               "id": { "type": "string", "description": "keep, step, goto: the screen. save: the flow. Lowercase letters, digits and hyphens" },
               "name": { "type": "string", "description": "keep, step, save: the name the owner sees" },
               "layout": { "type": "string", "description": "keep, step: the kind of screen in plain words, such as form or wrong answer. Use few kinds, and the same word each time" },
+              "chapter": { "type": "string", "description": "keep, step: the part of the journey this screen belongs to, in the same words for its neighbours. For flows of more than about eight screens" },
               "whole": { "type": "boolean", "description": "keep, step: photograph the whole page, for pages people read by scrolling" },
-              "group": { "type": "string", "description": "save: the part of the app this flow belongs to" } } } },
-        { "name": "finish_order", "description": "Hand an order back to the owner. showmei photographs the screens again and shows old and new side by side.",
+              "group": { "type": "string", "description": "save: the part of the app this flow belongs to" },
+              "summary": { "type": "string", "description": "save: one short sentence about what the user gets done" },
+              "cover": { "type": "string", "description": "save: the id of the screen that best tells this flow from the others" } } } },
+        { "name": "finish_order", "description": "Hand an order back to the owner. dimroom photographs the screens again and shows old and new side by side.",
           "inputSchema": { "type": "object", "required": ["id", "note"], "properties": {
               "id": { "type": "integer", "description": "The order's number" },
               "note": { "type": "string", "description": "One to three short sentences for the owner, in their language: what is different, or your question" },

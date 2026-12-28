@@ -180,7 +180,7 @@ async function play(browser, { flow, variant, size }) {
     cdp = await context.newCDPSession(page);
   };
 
-  // Waits that showmei added itself. One for something that only another size or language has is dropped, not a failure.
+  // Waits that dimroom added itself. One for something that only another size or language has is dropped, not a failure.
   const guess = (s) => "waitFor" in s && job.guessed?.includes(s.waitFor), gone = new Set();
   const run = async (steps, what) => {
     for (const [i, s] of (steps ?? []).entries()) try {

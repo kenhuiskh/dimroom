@@ -1,5 +1,5 @@
 //! Node, which the web worker runs on. The computer's own is used when it is new enough.
-//! Otherwise showmei brings one, from nodejs.org, and keeps it to itself in `~/.showmei/node`.
+//! Otherwise dimroom brings one, from nodejs.org, and keeps it to itself in `~/.dimroom/node`.
 use anyhow::{Context, Result, bail, ensure};
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -23,7 +23,7 @@ fn own_bin() -> Option<PathBuf> {
     Some(dir().ok()?.join(VERSION).join("bin")).filter(|b| b.join("node").is_file())
 }
 
-/// `node`, `npm` or `npx`: showmei's own when it has one, else the computer's.
+/// `node`, `npm` or `npx`: dimroom's own when it has one, else the computer's.
 pub fn tool(name: &str) -> Command {
     let Some(bin) = own_bin() else { return Command::new(name) };
     let mut c = Command::new(bin.join(name));
@@ -35,7 +35,7 @@ pub fn tool(name: &str) -> Command {
     c
 }
 
-/// What to put before a command the owner types, so that it finds showmei's own Node.
+/// What to put before a command the owner types, so that it finds dimroom's own Node.
 pub fn path_hint() -> String {
     own_bin().map_or(String::new(), |b| format!("PATH={}:$PATH ", b.display()))
 }
@@ -56,7 +56,7 @@ pub fn own() -> bool {
 pub async fn ready() -> Result<String> {
     let old = match version().await {
         Some((v, true)) => return Ok(v),
-        Some((v, false)) => format!("Node {v} is too old for showmei"),
+        Some((v, false)) => format!("Node {v} is too old for dimroom"),
         None => "Node is not here".into(),
     };
     let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
@@ -64,7 +64,7 @@ pub async fn ready() -> Result<String> {
         bail!("{old}. Get version {OLDEST} or later from https://nodejs.org");
     };
     let dir = dir()?;
-    eprintln!("{old}, so showmei gets its own from nodejs.org (50 MB, once), in {}", dir.display());
+    eprintln!("{old}, so dimroom gets its own from nodejs.org (50 MB, once), in {}", dir.display());
     std::fs::create_dir_all(&dir)?;
     let (name, half) = (format!("node-{VERSION}-{build}"), dir.join("download"));
     let _ = std::fs::remove_dir_all(&half);

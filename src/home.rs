@@ -1,13 +1,29 @@
-//! The one folder that holds everything showmei downloads or generates.
+//! The one folder that holds everything dimroom downloads or generates.
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
-/// `$SHOWMEI_HOME`, or `~/.showmei`.
+/// `$DIMROOM_HOME`, or `~/.dimroom`.
 pub fn home() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("SHOWMEI_HOME").filter(|d| !d.is_empty()) {
+    if let Some(dir) = std::env::var_os("DIMROOM_HOME").filter(|d| !d.is_empty()) {
         return Ok(std::path::absolute(dir)?);
     }
-    Ok(std::env::home_dir().context("no home folder; set SHOWMEI_HOME")?.join(".showmei"))
+    let user = std::env::home_dir().context("no home folder; set DIMROOM_HOME")?;
+    let dir = user.join(".dimroom");
+    moved(&user.join(".showmei"), &dir)?;
+    Ok(dir)
+}
+
+/// dimroom was called showmei up to version 0.0.3. What is still under the old name moves, once, and only where nothing has the new name.
+pub fn moved(old: &Path, new: &Path) -> Result<()> {
+    if !new.exists() && old.is_dir() {
+        match std::fs::rename(old, new) {
+            Ok(()) => eprintln!("showmei is now dimroom: moved {} to {}", old.display(), new.display()),
+            // Another dimroom that started at the same moment was first.
+            Err(_) if new.exists() => {}
+            Err(e) => return Err(e).with_context(|| format!("cannot move {} to {}", old.display(), new.display())),
+        }
+    }
+    Ok(())
 }
 
 pub fn worker_dir() -> Result<PathBuf> {

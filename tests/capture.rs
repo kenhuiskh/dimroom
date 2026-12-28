@@ -21,20 +21,20 @@ fn app() -> String {
     url
 }
 
-/// A project of its own, with its own SHOWMEI_HOME, so a test never touches real captures.
+/// A project of its own, with its own DIMROOM_HOME, so a test never touches real captures.
 fn project(name: &str, states: &str) -> PathBuf {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(root.join(".showmei/flows")).unwrap();
-    std::fs::write(root.join(".showmei/showmei.json"), r#"{ "name": "t", "baseUrl": "http://localhost:1", "stepTimeoutMs": 4000,
+    std::fs::create_dir_all(root.join(".dimroom/flows")).unwrap();
+    std::fs::write(root.join(".dimroom/dimroom.json"), r#"{ "name": "t", "baseUrl": "http://localhost:1", "stepTimeoutMs": 4000,
       "sizes": [{ "id": "s", "name": "S", "width": 320, "height": 480, "scale": 1 }],
       "variants": [{ "id": "a", "name": "A" }, { "id": "b", "name": "B", "session": "echo who=wah" }] }"#).unwrap();
-    std::fs::write(root.join(".showmei/flows/f.json"), format!(r#"{{ "id": "f", "name": "F", "route": "/", "states": [{states}] }}"#)).unwrap();
+    std::fs::write(root.join(".dimroom/flows/f.json"), format!(r#"{{ "id": "f", "name": "F", "route": "/", "states": [{states}] }}"#)).unwrap();
     root
 }
 
-fn showmei(root: &Path, args: &[&str]) -> (Output, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_showmei")).arg("--project").arg(root).args(args).env("SHOWMEI_HOME", home()).output().unwrap();
+fn dimroom(root: &Path, args: &[&str]) -> (Output, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_dimroom")).arg("--project").arg(root).args(args).env("DIMROOM_HOME", home()).output().unwrap();
     let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
     (out, text)
 }
@@ -43,7 +43,7 @@ fn showmei(root: &Path, args: &[&str]) -> (Output, String) {
 fn home() -> PathBuf {
     static READY: std::sync::Once = std::sync::Once::new();
     let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join("home");
-    READY.call_once(|| assert!(Command::new(env!("CARGO_BIN_EXE_showmei")).arg("setup").env("SHOWMEI_HOME", &home).status().unwrap().success()));
+    READY.call_once(|| assert!(Command::new(env!("CARGO_BIN_EXE_dimroom")).arg("setup").env("DIMROOM_HOME", &home).status().unwrap().success()));
     home
 }
 
@@ -63,7 +63,7 @@ fn plays_a_flow_once_and_goes_on_after_a_broken_state() {
       { "id": "broken", "name": "Broken", "steps": [{ "click": "#missing" }] },
       { "id": "child", "name": "Child", "from": "broken" },
       { "id": "last", "name": "Last", "steps": [{ "waitFor": "#order" }] }"##);
-    let (out, text) = showmei(&root, &["capture", "--url", &app()]);
+    let (out, text) = dimroom(&root, &["capture", "--url", &app()]);
     assert!(!out.status.success(), "a broken state must fail the command");
     assert!(text.contains("Captured 8 of 12"), "{text}");
     let (dir, m) = manifest(&root);
@@ -81,9 +81,9 @@ fn plays_a_flow_once_and_goes_on_after_a_broken_state() {
 #[test]
 fn a_stopped_app_keeps_the_last_capture() {
     let root = project("keeps", r#"{ "id": "keeps", "name": "Home" }"#);
-    assert!(showmei(&root, &["capture", "--url", &app()]).0.status.success());
+    assert!(dimroom(&root, &["capture", "--url", &app()]).0.status.success());
     let before = manifest(&root).1;
-    let (out, text) = showmei(&root, &["capture"]);
+    let (out, text) = dimroom(&root, &["capture"]);
     assert!(!out.status.success() && text.contains("Start the app first"), "{text}");
     let (dir, after) = manifest(&root);
     assert_eq!(before, after);
@@ -91,7 +91,7 @@ fn a_stopped_app_keeps_the_last_capture() {
 }
 
 fn flow(root: &Path, id: &str, states: &str) {
-    std::fs::write(root.join(format!(".showmei/flows/{id}.json")), format!(r#"{{ "id": "{id}", "name": "{id}", "route": "/", "states": [{states}] }}"#)).unwrap();
+    std::fs::write(root.join(format!(".dimroom/flows/{id}.json")), format!(r#"{{ "id": "{id}", "name": "{id}", "route": "/", "states": [{states}] }}"#)).unwrap();
 }
 
 /// Every picture the manifest names, by key.
@@ -107,10 +107,10 @@ fn two_captures_at_once_keep_all_pictures() {
     let many: Vec<_> = (0..6).map(|i| format!(r#"{{ "id": "s{i}", "name": "S" }}"#)).collect();
     flow(&root, "g", &many.join(","));
     let url = app();
-    assert!(showmei(&root, &["capture", "--url", &url]).0.status.success());
+    assert!(dimroom(&root, &["capture", "--url", &url]).0.status.success());
     std::thread::scope(|s| for f in ["g", "f"] {
         let (root, url) = (&root, &url);
-        s.spawn(move || { let (out, text) = showmei(root, &["capture", "--flow", f, "--url", url]); assert!(out.status.success(), "{text}"); });
+        s.spawn(move || { let (out, text) = dimroom(root, &["capture", "--flow", f, "--url", url]); assert!(out.status.success(), "{text}"); });
     });
     assert_eq!(pictures(&root).len(), 14);
 }
@@ -125,9 +125,9 @@ fn a_long_page_is_photographed_to_its_end() {
         std::thread::spawn(move || { let _ = stream.read(&mut [0; 8192]); let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len()); });
     });
     let root = project("long", r#"{ "id": "long", "name": "Home", "whole": true }, { "id": "window", "name": "Window" }"#);
-    let config = root.join(".showmei/showmei.json");
+    let config = root.join(".dimroom/dimroom.json");
     std::fs::write(&config, std::fs::read_to_string(&config).unwrap().replace(r#""scale": 1"#, r#""scale": 2"#)).unwrap();
-    assert!(showmei(&root, &["capture", "--url", &url]).0.status.success());
+    assert!(dimroom(&root, &["capture", "--url", &url]).0.status.success());
     let (dir, m) = manifest(&root);
     let window = &m["shots"]["f/window/a/s"];
     assert!(window["below"] == true && window.get("height").is_none(), "{window}");

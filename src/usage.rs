@@ -91,7 +91,7 @@ mod tests {
 
     #[test]
     fn adds_up_a_session_and_its_helpers() {
-        let dir = std::env::temp_dir().join(format!("showmei-usage-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("dimroom-usage-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("app/s-1/subagents")).unwrap();
         let line = |id: &str, model: &str, at: u64, out: u64| format!(r#"{{"timestamp":"{}.123Z","message":{{"id":"{id}","model":"{model}","usage":{{"input_tokens":1,"cache_creation_input_tokens":10,"cache_read_input_tokens":100,"output_tokens":{out}}}}}}}"#, stamp(at)) + "\n";
         std::fs::write(dir.join("app/s-1.jsonl"), line("early", "big", 50, 9) + &line("a", "big", 100, 1) + &line("a", "big", 101, 5) + "not json \"usage\"\n" + &line("late", "big", 300, 9)).unwrap();

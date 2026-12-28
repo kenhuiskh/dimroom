@@ -17,19 +17,19 @@ use project::Project;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-/// See every screen of your app on one board. AI 話搞掂？Show 未先？
+/// See every screen of your app on one board. AI 話搞掂？睇過先。
 ///
 /// Run it alone in your app's folder to begin: it sets up what is missing and opens Claude Code, ready for orders.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
-    /// The app's folder [default: this folder or the nearest one above with .showmei/]
+    /// The app's folder [default: this folder or the nearest one above with .dimroom/]
     #[arg(long, global = true)]
     project: Option<PathBuf>,
     /// Open this Claude Code session again, in place of a new one
     #[arg(long, value_name = "SESSION")]
     resume: Option<String>,
-    /// The app's folder, as in `showmei .`
+    /// The app's folder, as in `dimroom .`
     folder: Option<PathBuf>,
     #[command(subcommand)]
     command: Option<Cmd>,
@@ -39,7 +39,7 @@ struct Cli {
 enum Cmd {
     /// Install the web worker, and the browser if it is missing
     Setup,
-    /// Add .showmei/ to an app
+    /// Add .dimroom/ to an app
     Init,
     /// Photograph every screen
     Capture {
@@ -65,7 +65,7 @@ enum Cmd {
         #[arg(long, default_value_t = 4888)]
         port: u16,
     },
-    /// Open the board in the browser as soon as it is there. `showmei` starts this itself
+    /// Open the board in the browser as soon as it is there. `dimroom` starts this itself
     #[command(hide = true)]
     Open {
         #[arg(long)]
@@ -75,7 +75,7 @@ enum Cmd {
     Doctor,
     /// Delete all captures; they can be made again
     Clean {
-        /// Also delete the web worker, and showmei's own Node
+        /// Also delete the web worker, and dimroom's own Node
         #[arg(long)]
         all: bool,
     },
@@ -86,7 +86,7 @@ async fn main() -> ExitCode {
     match run(Cli::parse()).await {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("showmei: {e:#}");
+            eprintln!("dimroom: {e:#}");
             ExitCode::FAILURE
         }
     }
@@ -100,7 +100,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
     };
     match command {
         Cmd::Setup => worker::setup().await?,
-        Cmd::Init => println!("Added {}. Now run \"showmei\".", project::init(&here)?.display()),
+        Cmd::Init => println!("Added {}. Now run \"dimroom\".", project::init(&here)?.display()),
         Cmd::Capture { flows, jobs, url } => {
             let r = capture::run(&Project::find(&here)?, capture::Options { flows, jobs, url, ..Default::default() }).await?;
             println!("Captured {} of {} screens in {:.1} s ({})", r.taken, r.total, r.took_ms as f64 / 1000.0, home::human(r.bytes));
@@ -126,11 +126,11 @@ async fn run(cli: Cli) -> Result<ExitCode> {
 async fn doctor(here: &std::path::Path) -> Result<()> {
     let row = |what: &str, value: String| println!("{what:<12}{value}");
     let folder = |p: PathBuf| format!("{}  {}", home::human(home::size_of(&p)), p.display());
-    row("showmei", format!("{}  {}", env!("CARGO_PKG_VERSION"), std::env::current_exe()?.display()));
+    row("dimroom", format!("{}  {}", env!("CARGO_PKG_VERSION"), std::env::current_exe()?.display()));
     row("Node", match node::version().await {
-        Some((v, true)) if node::own() => format!("{v}  {}  (showmei's own)", folder(node::dir()?)),
+        Some((v, true)) if node::own() => format!("{v}  {}  (dimroom's own)", folder(node::dir()?)),
         Some((v, true)) => v,
-        _ => "none that is new enough: showmei gets its own when it needs it".into(),
+        _ => "none that is new enough: dimroom gets its own when it needs it".into(),
     });
     row("Captures", folder(home::captures_dir()?));
     row("Orders", folder(home::orders_dir()?));
@@ -142,7 +142,7 @@ async fn doctor(here: &std::path::Path) -> Result<()> {
             row("", format!("{}  ({})", folder(dir.into()), if std::env::var_os("PLAYWRIGHT_BROWSERS_PATH").is_some() { "from PLAYWRIGHT_BROWSERS_PATH" } else { "Playwright's usual folder, shared with your other projects" }));
         }
     } else {
-        row("", "not installed or out of date: run \"showmei setup\"".into());
+        row("", "not installed or out of date: run \"dimroom setup\"".into());
     }
     match Project::find(here) {
         Ok(p) => row("Project", format!("{}: {} flows, {} states  {}", p.config.name, p.flows.len(), p.flows.iter().map(|f| f.states.len()).sum::<usize>(), p.root.display())),

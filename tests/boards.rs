@@ -27,7 +27,7 @@ fn two_apps_have_two_boards() {
     let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let home = tmp.join("boards-home");
     let run = |app: &Path, args: &[&str]| -> Child {
-        Command::new(env!("CARGO_BIN_EXE_showmei")).arg("--project").arg(app).args(args).env("SHOWMEI_HOME", &home).env("CLAUDE_CODE_SESSION_ID", args[0]).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap()
+        Command::new(env!("CARGO_BIN_EXE_dimroom")).arg("--project").arg(app).args(args).env("DIMROOM_HOME", &home).env("CLAUDE_CODE_SESSION_ID", args[0]).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap()
     };
     let apps = ["boards-one", "boards-two"].map(|n| tmp.join(n));
     for app in &apps {

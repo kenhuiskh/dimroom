@@ -81,13 +81,13 @@ pub async fn answer(open: &mut Option<Explorer>, root: &Path, args: &Value) -> R
             }
             // With an id, the step and the screen it leads to take one call.
             let kept = match text("id") {
-                Some(id) if view.problem.is_none() => Some(e.keep(id, need("name")?, text("layout"), args["whole"].as_bool())? + "\n"),
+                Some(id) if view.problem.is_none() => Some(e.keep(id, need("name")?, text("layout"), text("chapter"), args["whole"].as_bool())? + "\n"),
                 Some(id) => Some(format!("\"{id}\" is not kept.\n")),
                 None => None,
             };
             Ok(e.show(&view, kept))
         }
-        "keep" => Ok(vec![json!({ "type": "text", "text": e.keep(need("id")?, need("name")?, text("layout"), args["whole"].as_bool())? })]),
+        "keep" => Ok(vec![json!({ "type": "text", "text": e.keep(need("id")?, need("name")?, text("layout"), text("chapter"), args["whole"].as_bool())? })]),
         "goto" => e.go(Some(need("id")?)).await,
         "save" => {
             for (name, field) in [("id", &mut e.flow.id), ("name", &mut e.flow.name)] {
@@ -97,8 +97,10 @@ pub async fn answer(open: &mut Option<Explorer>, root: &Path, args: &Value) -> R
                 }
                 ensure!(!field.is_empty(), "{name} is missing");
             }
-            if let Some(g) = text("group") {
-                e.flow.group = Some(g.into());
+            for (name, field) in [("group", &mut e.flow.group), ("summary", &mut e.flow.summary), ("cover", &mut e.flow.cover)] {
+                if let Some(t) = text(name) {
+                    *field = Some(t.into());
+                }
             }
             ensure!(!e.flow.states.is_empty(), "no screen is kept yet");
             let project = Project::open(root)?;
@@ -147,7 +149,7 @@ impl Explorer {
             (Some(id), _) => project.flows.iter().find(|f| f.id == id).with_context(|| format!("there is no flow \"{id}\""))?.clone(),
             (None, Some(route)) => {
                 ensure!(route.starts_with('/') && !route.starts_with("//"), "route must be a path in the app, such as /cart");
-                Flow { id: String::new(), name: String::new(), group: None, route: route.into(), ready: ready.map(Into::into), sizes: None, variants: None, whole: None, states: vec![] }
+                Flow { id: String::new(), name: String::new(), group: None, summary: None, cover: None, route: route.into(), ready: ready.map(Into::into), sizes: None, variants: None, whole: None, states: vec![] }
             }
             _ => bail!("give a route or a flow"),
         };
@@ -173,14 +175,16 @@ impl Explorer {
     }
 
     /// Makes the page now a screen of the flow, after the last kept one.
-    fn keep(&mut self, id: &str, name: &str, layout: Option<&str>, whole: Option<bool>) -> Result<String> {
+    fn keep(&mut self, id: &str, name: &str, layout: Option<&str>, chapter: Option<&str>, whole: Option<bool>) -> Result<String> {
         ensure!(self.at.as_deref() != Some(id), "you are already at \"{id}\". Do a step first, or give this screen another id");
         let mut steps = std::mem::take(&mut self.steps);
         if !steps.is_empty() && !matches!(steps.last(), Some(Step::WaitFor { .. })) && let Some(wait_for) = self.new.take() {
             self.guessed.push(wait_for.clone());
             steps.push(Step::WaitFor { wait_for });
         }
-        let state = State { id: id.into(), name: name.into(), layout: layout.map(Into::into), from: self.at.clone(), fresh: None, whole, steps, back: None };
+        // A repaired screen stays in its chapter.
+        let chapter = chapter.map(String::from).or_else(|| self.flow.states.iter().find(|s| s.id == id)?.chapter.clone());
+        let state = State { id: id.into(), name: name.into(), layout: layout.map(Into::into), chapter, from: self.at.clone(), fresh: None, whole, steps, back: None };
         let said = format!("Kept \"{id}\"{}, with {}.", state.from.as_ref().map_or(String::new(), |f| format!(" after \"{f}\"")), serde_json::to_string(&state.steps)?);
         match self.flow.states.iter_mut().find(|s| s.id == id) {
             Some(old) => *old = state,

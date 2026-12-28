@@ -1,62 +1,93 @@
 <!doctype html>
-<html lang="zh-HK">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>showmei 燒味</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23a8201a'/><path d='M5 8h22M11 8v4M21 8v4' stroke='%23fff' stroke-width='2.4' fill='none'/><rect x='7' y='12' width='8' height='14' rx='1.5' fill='%23ffc857'/><rect x='17' y='12' width='8' height='14' rx='1.5' fill='%23fff'/></svg>">
+<title>dimroom</title>
+<link rel="icon" href="/icon.svg">
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#272727" media="(prefers-color-scheme: dark)">
 <style>
-:root { --ground:#eceae6; --panel:#fbfaf8; --ink:#1d1b19; --soft:#69645d; --line:#d5d1ca; --steel:#8d9296; --red:#a8201a; --warn:#8a4b00; --w:170px; color-scheme:light; }
-@media (prefers-color-scheme: dark) { :root { --ground:#1b1a19; --panel:#262523; --ink:#f1eeea; --soft:#aaa49b; --line:#3b3936; --steel:#74797d; --red:#ff8178; --warn:#f0b35d; color-scheme:dark; } }
+/* A darkroom: neutral grey round the pictures, so that their colours are true, and one safelight red for what needs a hand. */
+:root { --ground:#e9e9e9; --panel:#fafafa; --ink:#202020; --soft:#5e5e5e; --line:#d6d6d6; --pick:#e4e4e4; --steel:#8b8b8b; --red:#b03320; --go:#b03320; --warn:#8a4b00; --film:#8f5510; --w:170px; color-scheme:light; }
+@media (prefers-color-scheme: dark) { :root { --ground:#1c1c1c; --panel:#272727; --ink:#f2f2f2; --soft:#b0b0b0; --line:#3e3e3e; --pick:#3a3a3a; --steel:#858585; --red:#ff8974; --warn:#f0b35d; --film:#e0a040; color-scheme:dark; } }
 * { box-sizing:border-box }
-body { margin:0; background:var(--ground); color:var(--ink); font:14px/1.45 system-ui, -apple-system, "PingFang HK", sans-serif }
+/* The window of an app: the page itself never scrolls, only what is in its parts. */
+html { overscroll-behavior:none; cursor:default } .note, code { cursor:text } body { margin:0; height:100vh; height:100dvh; overflow:hidden; background:var(--ground); color:var(--ink); font:13px/1.45 system-ui, -apple-system, "PingFang HK", sans-serif; display:grid; grid-template:auto minmax(0,1fr) / var(--left,272px) minmax(0,1fr) }
+#top, #nav, #film, #kinds, #tools, .btn, .shot, h1, h2, h3, h4 { user-select:none; -webkit-user-select:none } button, select, summary, label { touch-action:manipulation } button:not(:disabled):active { opacity:.72 }
+* { scrollbar-width:thin; scrollbar-color:var(--steel) transparent }
 button, select, input { font:inherit; color:inherit }
-:focus-visible { outline:2px solid var(--red); outline-offset:2px }
-header { position:sticky; top:0; z-index:5; display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; padding:10px 20px; background:var(--panel); border-bottom:1px solid var(--line) }
-h1 { margin:0; font-size:17px } h1 span { color:var(--red) }
-#about { color:var(--soft); margin-right:auto }
+:focus-visible { outline:2px solid var(--red); outline-offset:1px }
 [hidden] { display:none!important }
-.seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden }
-.seg button { border:0; background:none; padding:5px 11px; cursor:pointer }
+/* The map of the app. */
+#nav { grid-area:2/1; position:relative; display:flex; flex-direction:column; background:var(--panel); border-right:1px solid var(--line); z-index:8; min-width:0; min-height:0; padding-top:10px }
+#brand { flex:0 0 calc(var(--left,272px) - 20px); display:flex; align-items:center; gap:10px; border:0; background:none; padding:0; text-align:left; min-width:0 } #brand > span { min-width:0; display:grid; line-height:1.25 } #brand b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap } #edge { color:var(--film); font:600 9.5px/1.4 ui-monospace, Menlo, "PingFang HK", monospace; letter-spacing:.05em; white-space:nowrap }
+/* The mark says how things stand. While the AI works its loop is being drawn, and that is the only thing here that moves by itself. */
+#logo { flex:none; width:34px; height:34px; overflow:visible } #logo .frame-of-film { fill:var(--ink) } #logo .loop, #logo .tick { fill:none; stroke:var(--red); stroke-linecap:round; stroke-linejoin:round } #logo .loop { stroke-width:5; stroke-dasharray:100 100; transition:opacity .1s } #logo .tick { stroke-width:7; stroke-dasharray:100 101; stroke-dashoffset:101; opacity:0; transition:stroke-dashoffset .24s .1s ease-out, opacity 0s .1s }
+#logo.sent .loop { stroke:var(--film); stroke-dasharray:2 7.09 } #logo.done .loop { opacity:0 } #logo.done .tick { stroke-dashoffset:0; opacity:1 } #logo.working .loop { animation:draw 2.4s infinite }
+@keyframes draw { 0% { stroke-dashoffset:85; opacity:0; animation-timing-function:linear } 4% { stroke-dashoffset:85; opacity:1; animation-timing-function:cubic-bezier(.35,0,.2,1) } 60% { stroke-dashoffset:15; opacity:1 } 80% { stroke-dashoffset:15; opacity:1 } 100% { stroke-dashoffset:15; opacity:0 } }
+.sign { flex:none; width:12px; height:12px; fill:none; stroke:var(--soft); stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; vertical-align:-1.5px; overflow:visible } .sign.sent { stroke:var(--film) } .sign.working, .sign.ready, .sign.accepted { stroke:var(--red) } .sign.ready rect { fill:var(--red); stroke:none } .sign.lost { stroke:var(--warn) }
+.badge .sign, .go .sign { stroke:#fff } .badge .sign.ready rect, .go .sign.ready rect { fill:#fff } .badge .sign, .go .sign, .status .sign, #list h3 .sign { margin-right:5px }
+#findbox { position:relative; padding:0 12px 8px } #find { width:100%; height:34px; border:1px solid var(--line); border-radius:6px; background:var(--ground); padding:0 44px 0 10px } #findbox kbd { position:absolute; right:22px; top:8px; pointer-events:none } kbd { font:11px ui-monospace, monospace; color:var(--soft) } #tools kbd { color:inherit!important } #find:focus + kbd { display:none }
+#tree { flex:1; overflow:auto; padding:0 8px 16px; overscroll-behavior:contain }
+.line { display:flex; align-items:center; gap:2px; border-radius:6px; padding-left:calc(var(--deep,0) * 14px) } .line:hover { background:var(--pick) } .line.at { background:var(--pick); box-shadow:inset 3px 0 0 var(--ink) }
+.line > button { border:0; background:none; min-height:30px; padding:4px 6px; border-radius:6px }
+.line .fold { flex:none; width:22px; padding:0; color:var(--soft) } .line .fold::before { content:"›"; display:inline-block; font-size:16px; line-height:1; transition:transform .12s } .line .fold[aria-expanded=true]::before { transform:rotate(90deg) }
+.line:not(:has(.fold)):not([style*="--deep: 0"]) { padding-left:calc(var(--deep) * 14px + 24px) }
+.line .name { flex:1; min-width:0; display:flex; align-items:center; gap:7px; text-align:left } .line .name > span { overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.3 } .line.at .name { font-weight:600 }
+.line small { margin-left:auto; color:var(--soft); font-size:12px; font-weight:400; font-variant-numeric:tabular-nums } .line .num { margin:0; min-width:18px; text-align:right } .line:has(.num) { padding-left:calc(var(--deep) * 14px)!important } .line .from { display:block; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#tree h2 { display:flex; align-items:center; margin:16px 6px 4px; font-size:12px; font-weight:600; color:var(--soft) } #tree h2 button { margin-left:auto }
+.link { border:0; background:none; padding:3px 6px; border-radius:5px; color:var(--ink); font-size:12px; text-decoration:underline; text-underline-offset:3px } .link:hover { background:var(--pick) }
+#tree p { margin:8px }
+#foot { border-top:1px solid var(--line); padding:8px 12px; display:flex; gap:8px; align-items:center } #foot button { flex:1; min-width:0; text-align:left; border:0; background:none; padding:5px 4px; border-radius:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px } #foot button:hover { background:var(--pick) } #foot select { flex:none; font-size:12px; padding:3px 4px }
+#shade { display:none }
+/* One line on top, the same on every page. */
+#page { grid-area:2/2; min-width:0; min-height:0; overflow:auto; overscroll-behavior:contain }
+#top { grid-column:1/-1; z-index:9; height:48px; display:flex; align-items:center; gap:10px; padding:0 14px 0 12px; background:var(--panel); border-bottom:1px solid var(--line) }
+#crumbs { flex:1; min-width:0; display:flex; align-items:center; gap:5px; white-space:nowrap; overflow:hidden } #crumbs button { border:0; background:none; padding:4px 5px; border-radius:5px; color:var(--soft); overflow:hidden; text-overflow:ellipsis; min-width:0 } #crumbs button:hover { background:var(--pick); color:var(--ink) } #crumbs b { overflow:hidden; text-overflow:ellipsis; min-width:0; padding:0 5px } #crumbs i { color:var(--steel); font-style:normal }
+#step { display:flex; align-items:center; gap:2px; font-variant-numeric:tabular-nums; color:var(--soft); white-space:nowrap } #step button { border:0; background:none; width:28px; height:30px; border-radius:6px; font-size:17px; color:var(--ink) } #step button:hover { background:var(--pick) } #step button:disabled { opacity:.3 }
+#burger { display:none }
+.seg { display:inline-flex; flex:none; border:1px solid var(--line); border-radius:6px; overflow:hidden }
+.seg button { border:0; background:none; padding:5px 10px; white-space:nowrap }
 .seg button + button { border-left:1px solid var(--line) }
 .seg button[aria-pressed=true] { background:var(--ink); color:var(--panel) }
-select, input[type=search] { border:1px solid var(--line); border-radius:8px; background:var(--panel); padding:5px 9px; max-width:220px }
-label.zoom { display:inline-flex; align-items:center; gap:8px; color:var(--soft) }
-main { padding:8px 20px 80px } #guidebox { padding:0 20px }
-#kinds { display:flex; flex-wrap:wrap; gap:7px; padding:16px 20px 0 } #kinds button { border:1px solid var(--line); background:var(--panel); border-radius:99px; padding:4px 13px; cursor:pointer } #kinds button small { color:var(--soft); margin-left:5px } #kinds button[aria-pressed=true] { background:var(--ink); color:var(--panel) } #kinds button[aria-pressed=true] small { color:inherit }
-section { margin-top:28px }
-h2 { margin:0 0 12px; font-size:16px; display:flex; gap:10px; align-items:baseline } h2 small { font-weight:400; color:var(--soft) }
-.rail { display:flex; flex-wrap:wrap; row-gap:26px }
-/* The screens hang from one steel rail, as in a siu mei shop window. */
-.state { border-top:4px solid var(--steel); padding:14px 22px 0 0; min-width:0 }
+select { border:1px solid var(--line); border-radius:6px; background:var(--panel); padding:5px 8px; max-width:220px }
+#wall { padding:24px 24px 80px } #intro { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px 24px } #intro > div { flex:1; min-width:240px } h1 { margin:0; font-size:20px; line-height:1.3 } #intro p { margin:4px 0 0; color:var(--soft); max-width:70ch }
+label.zoom { display:inline-flex; align-items:center; gap:8px; color:var(--soft); font-size:13px } input[type=range] { accent-color:var(--ink); width:120px }
+#kinds { display:flex; flex-wrap:wrap; gap:6px; margin-top:16px } #kinds button { border:1px solid var(--line); background:var(--panel); border-radius:6px; padding:3px 10px; font-size:13px } #kinds button small { color:var(--soft); margin-left:5px } #kinds button[aria-pressed=true] { background:var(--ink); color:var(--panel) } #kinds button[aria-pressed=true] small { color:inherit }
+#wall main section { margin-top:32px; scroll-margin-top:16px }
+#wall main h2 { margin:0 0 12px; font-size:16px; display:flex; gap:10px; align-items:baseline } h2 small { font-weight:400; font-size:13px; color:var(--soft) }
+.rail { display:flex; flex-wrap:wrap; gap:26px 24px }
+.state { min-width:0 }
 .pair { display:flex; gap:8px }
-.shot { position:relative; display:block; width:var(--w); padding:0; border:0; background:none; cursor:pointer }
-.shot::before { content:""; position:absolute; left:50%; top:-14px; height:14px; border-left:2px solid var(--steel) }
-.frame { display:block; width:100%; background:var(--panel); border:1px solid var(--line); border-radius:6px; overflow:hidden }
+.shot { position:relative; display:block; width:var(--w); padding:0; border:0; background:none }
+.frame { display:block; width:100%; background:var(--panel); outline:1px solid var(--line); overflow:hidden } .shot:hover .frame { outline:2px solid var(--ink) }
 .frame img { display:block; width:100%; height:100%; object-fit:cover; object-position:top }
 .none { display:grid; place-content:center; text-align:center; padding:10px; color:var(--soft); font-size:12px; height:100%; overflow-wrap:anywhere }
 .bad { color:var(--warn) }
-.cap { margin-top:7px; font-size:13px; max-width:calc(var(--w) * var(--n) + 8px * (var(--n) - 1)) } .cap b { font-weight:600; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.cap span { color:var(--soft); font-size:12px }
-/* A flow with several screens is one hook on the rail: its first screen, in front of a few more. */
-.cover .frame { box-shadow:5px 5px 0 -1px var(--panel), 5px 5px 0 0 var(--line), 10px 10px 0 -1px var(--panel), 10px 10px 0 0 var(--line) } .cover .cap { margin-top:18px } .cover { padding-right:32px }
+.cap { margin-top:8px; font-size:13px; max-width:calc(var(--w) * var(--n) + 8px * (var(--n) - 1)) } .cap b { font-weight:600; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden } .cap b i { font-style:normal; font-weight:400; color:var(--soft); margin-right:6px; font-variant-numeric:tabular-nums }
+.cap span { color:var(--soft); font-size:12px; display:block } .cap .sum { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; margin-top:2px }
 #empty { max-width:60ch; margin:80px auto; text-align:center; color:var(--soft) } code { font:13px ui-monospace, monospace; color:var(--ink) }
-.badge { position:absolute; right:6px; top:6px; z-index:1; padding:1px 8px; border-radius:99px; background:var(--red); color:#fff; font-size:12px }
-.btn { border:1px solid var(--line); background:var(--panel); border-radius:8px; padding:6px 12px; cursor:pointer } .btn:disabled { opacity:.45; cursor:default }
-.go { background:#a8201a; border-color:#a8201a; color:#fff; font-weight:600 }
+.badge { position:absolute; right:6px; top:6px; z-index:1; padding:1px 8px; border-radius:5px; background:#b03320; color:#fff; font-size:12px }
+.btn { border:1px solid var(--line); background:var(--panel); border-radius:6px; padding:5px 12px; white-space:nowrap } .btn:hover { border-color:var(--steel) } .btn:disabled { opacity:.45; cursor:default }
+.go { background:var(--go); border-color:var(--go); color:#fff; font-weight:600 }
 .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
-textarea { width:100%; min-height:84px; resize:vertical; font:inherit; color:inherit; background:var(--panel); border:1px solid var(--steel); border-radius:8px; padding:9px 10px }
-/* Working on one screen: the flow on top, the screen in the middle, the order on the right. */
-#work { display:grid; grid-template:auto minmax(0,1fr) / minmax(0,1fr) 390px; height:calc(100vh - var(--head,56px)) }
-#film { grid-column:1/-1; display:flex; gap:8px; overflow-x:auto; padding:10px 20px; border-bottom:1px solid var(--line) }
-#film button { position:relative; flex:none; width:92px; padding:0; border:2px solid transparent; border-radius:7px; background:none; cursor:pointer; font-size:11px; color:var(--soft) }
-#film button[aria-current=true] { border-color:var(--red); color:var(--ink) }
-#film .thumb { display:block; height:74px; border-radius:5px; overflow:hidden; background:var(--panel) } #film img { width:100%; height:100%; object-fit:cover; object-position:top; display:block }
-#film em { font-style:normal; display:block; padding:2px 3px; overflow:hidden; line-height:1.25; height:2.7em; overflow-wrap:anywhere }
+textarea { width:100%; min-height:84px; resize:vertical; font:inherit; color:inherit; background:var(--panel); border:1px solid var(--steel); border-radius:6px; padding:9px 10px }
+/* Working on one screen: the screen in the middle, the order on the right. */
+#work { display:grid; grid-template:auto minmax(0,1fr) / minmax(0,1fr) var(--right,340px); height:100% }
+/* The edges of the two side parts can be dragged. */
+.edge { width:9px; cursor:col-resize; touch-action:none; z-index:3 } .edge::after { content:""; display:block; width:3px; height:100%; margin:0 auto; transition:background .12s } .edge:hover::after, .edge:focus-visible::after, .edge.moving::after { background:var(--steel) } .edge:focus-visible { outline:0 }
+#nav > .edge { position:absolute; inset:0 -5px 0 auto } .one #nav > .edge { display:none } #work > .edge { grid-area:2/2; justify-self:start; margin-left:-5px } body.sizing, body.sizing * { cursor:col-resize!important; user-select:none; -webkit-user-select:none }
+/* Every screen of the flow, in one strip. Its chapters stand above it. */
+#film { grid-column:1/-1; display:flex; gap:14px; overflow-x:auto; padding:6px 20px 8px; background:var(--panel); border-bottom:1px solid var(--line); scrollbar-width:thin }
+#film section { flex:none; min-width:0 } #film h4 { margin:0 0 4px; height:16px; font-size:11px; line-height:16px; font-weight:400; color:var(--soft); contain:inline-size; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } #film .on h4 { color:var(--ink); font-weight:600 }
+#film section > div { display:flex; gap:5px } #film button { position:relative; flex:none; height:84px; padding:0; border:0; background:var(--ground); outline:1px solid var(--line); overflow:hidden } #film button:hover { outline:2px solid var(--steel) } #film button[aria-current=true] { outline:3px solid var(--red) }
+#film img { display:block; width:100%; height:100%; object-fit:cover; object-position:top } #film i { position:absolute; left:0; bottom:0; padding:0 4px; background:#000c; color:#f0b04a; font:600 9.5px/15px ui-monospace, Menlo, monospace } #film .sign { position:absolute; right:3px; top:3px; width:16px; height:16px; padding:2px; background:var(--panel); border-radius:4px }
 #stage { grid-area:2/1; overflow:auto; padding:16px 20px 72px; display:flex; gap:22px; justify-content:safe center; align-items:flex-start }
 #stage figure { margin:0; flex:none } #stage figcaption { color:var(--soft); padding-bottom:6px }
 /* As large as the zoom says, before the picture has loaded too: --real is the width of the real screen. */
-.sheet { position:relative; width:calc(var(--real) * var(--z,1) * 1px); touch-action:none; box-shadow:0 0 0 1px var(--line); border-radius:6px; overflow:hidden } .sheet.draw { cursor:crosshair }
+.sheet { position:relative; width:calc(var(--real) * var(--z,1) * 1px); touch-action:none; box-shadow:0 0 0 1px var(--line); overflow:hidden } .sheet.draw { cursor:crosshair }
 .sheet img { display:block; width:100%; height:auto; user-select:none; -webkit-user-drag:none }
 #stage.hand, #stage.hand .sheet { cursor:grab; touch-action:none } #stage.moving, #stage.moving .sheet { cursor:grabbing }
 #tools { grid-area:2/1; align-self:end; justify-self:center; z-index:2; display:flex; gap:8px; margin-bottom:14px; pointer-events:none } #tools .seg { background:var(--panel); box-shadow:0 3px 14px #0003; pointer-events:auto } #tools kbd { font:11px ui-monospace, monospace; opacity:.65; margin-left:5px } #percent { min-width:62px }
@@ -64,80 +95,107 @@ textarea { width:100%; min-height:84px; resize:vertical; font:inherit; color:inh
 #panel { grid-area:2/2; border-left:1px solid var(--line); background:var(--panel); overflow:auto; padding:16px 18px 60px }
 #panel h3 { margin:0; font-size:16px } #panel h3 + small { color:var(--soft) } #panel h4 { margin:26px 0 8px; font-size:14px }
 #form { margin-top:14px; display:grid; gap:9px } #boxed { font-size:13px; color:var(--soft); overflow-wrap:anywhere }
-.card { border:1px solid var(--line); border-radius:10px; padding:11px 12px; margin-top:10px; display:grid; gap:8px } .card.ready { border:2px solid var(--red) }
+.card { border:1px solid var(--line); border-radius:8px; padding:11px 12px; margin-top:10px; display:grid; gap:8px } .card.ready { border:2px solid var(--red) }
 .card header { all:unset; display:flex; gap:8px; align-items:baseline } .card header b { margin-right:auto } .status { font-size:12px; color:var(--soft) } .ready .status { color:var(--red); font-weight:600 }
-.note { margin:0; white-space:pre-wrap; overflow-wrap:anywhere } .note.ai { border-left:3px solid var(--steel); padding-left:9px } .note.ai::before { content:"Claude："; color:var(--soft) }
-.card details { font-size:13px } .card details button { display:block; border:0; background:none; padding:3px 0; text-align:left; cursor:pointer; text-decoration:underline; overflow-wrap:anywhere }
+.note { margin:0; white-space:pre-wrap; overflow-wrap:anywhere } .note.ai { border-left:3px solid var(--steel); padding-left:9px } .note.ai::before { content:attr(data-who); display:block; font-size:12px; color:var(--soft) }
+.card details { font-size:13px } .card details button { display:block; border:0; background:none; padding:3px 0; text-align:left; text-decoration:underline; overflow-wrap:anywhere }
 .quiet { color:var(--soft); font-size:13px; margin:0 }
 #list { position:fixed; inset:0 0 0 auto; width:min(460px,100vw); z-index:9; overflow:auto; background:var(--panel); border-left:1px solid var(--line); box-shadow:-12px 0 40px #0004; padding:16px 18px 60px } #list h3 { margin:22px 0 0; font-size:14px }
-#who { border:1px solid var(--line); border-radius:10px; padding:11px 12px; display:grid; gap:8px; margin-top:14px } .dot::before { content:""; display:inline-block; width:9px; height:9px; border-radius:9px; background:var(--steel); margin-right:7px } .dot.on::before { background:#2c9a52 }
+#who { border:1px solid var(--line); border-radius:8px; padding:11px 12px; display:grid; gap:8px; margin-top:14px } .dot::before { content:""; display:inline-block; width:9px; height:9px; border-radius:9px; background:var(--steel); margin-right:7px } .dot.on::before { background:#2c9a52 }
 .cmd { display:flex; gap:8px; align-items:center } .cmd code { flex:1; min-width:0; overflow-wrap:anywhere; background:var(--ground); padding:6px 8px; border-radius:6px; font-size:12px }
 /* The way in: three steps, only until the owner has given a first order. */
-#guide { max-width:760px; margin:20px 0 8px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px 20px; display:grid; gap:14px } #guide h2 { margin:0 }
+#guide { max-width:760px; margin:0 0 28px; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:18px 20px; display:grid; gap:14px } #guide h2 { margin:0 }
 #guide ol { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px 22px; color:var(--soft) } #guide li[aria-current] { color:var(--ink); font-weight:600 } #guide li.done::before { content:"✓ "; color:#2c9a52 }
 #guide p { margin:0; max-width:62ch }
-#mapask { width:min(480px,calc(100vw - 32px)); border:1px solid var(--line); border-radius:12px; background:var(--panel); color:var(--ink); padding:18px 20px } #mapask::backdrop { background:#0006 } #mapask form { display:grid; gap:12px } #mapask h2 { margin:0 }
+#mapask { width:min(480px,calc(100vw - 32px)); border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--ink); padding:18px 20px } #mapask::backdrop { background:#0006 } #mapask form { display:grid; gap:12px } #mapask h2 { margin:0; font-size:16px } #mapask label.way { display:grid; grid-template-columns:auto 1fr; gap:2px 9px; border:1px solid var(--line); border-radius:6px; padding:10px 12px } #mapask label.way:has(:checked) { border-color:var(--ink) } #mapask .way span { grid-column:2; color:var(--soft); font-size:13px }
 .card .came { max-height:240px; overflow:auto }
 #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:20; background:var(--ink); color:var(--panel); padding:9px 16px; border-radius:9px } #toast:empty { display:none }
-@media (max-width:820px) { #work { display:block; height:auto } #panel { border-left:0; border-top:1px solid var(--line) } #tools { position:sticky; bottom:10px; justify-content:center } }
+body.one { grid-template-columns:0 minmax(0,1fr) } .one #nav { position:fixed; inset:48px auto 0 0; width:min(300px,86vw); transform:translateX(-101%); visibility:hidden } @keyframes drawer { from { transform:translateX(-60px); opacity:0 } } .one.navopen #nav { transform:none; visibility:visible; animation:drawer .16s ease-out; box-shadow:12px 0 40px #0004 } .one.navopen #shade { display:block; position:fixed; inset:0; z-index:7; background:#0006 } .one #burger { display:block } .one #page { grid-column:1/-1 } .one #brand { flex:0 0 auto; max-width:240px }
+#list:not([hidden]) { animation:slide .18s ease-out } @keyframes slide { from { transform:translateX(40px); opacity:0 } } #mapask[open] { animation:rise .16s ease-out } #toast:not(:empty) { animation:rise .16s ease-out } @keyframes rise { from { opacity:0; margin-bottom:-10px } }
+@media (prefers-reduced-motion:reduce) { *, *::before { animation:none!important; transition:none!important } #logo.working .loop { stroke-dashoffset:35 } }
+@media (max-width:820px) { #work > .edge { display:none } #crumbs .far { display:none } #top { height:auto; min-height:48px; flex-wrap:wrap; padding:7px 12px } .one #nav { top:0; z-index:10 } .one.navopen #shade { z-index:9 } #top::after { content:""; flex-basis:100%; order:1 } #step, #sizes, #variants { order:2 } #wall { padding:16px 12px 60px } #findbox kbd { display:none } #work { display:block; height:auto } #panel { border-left:0; border-top:1px solid var(--line) } #tools { position:sticky; bottom:10px; justify-content:center } }
 </style>
 </head>
 <body>
-<header>
-  <h1>showmei <span>燒味</span></h1>
-  <button class="btn" id="back" type="button">← 全部畫面</button>
-  <span id="about" role="status"></span>
-  <span class="seg" id="group" role="group" aria-label="點樣分組"></span>
-  <select id="flow" aria-label="Flow"></select>
-  <span class="seg" id="sizes" role="group" aria-label="畫面大細"></span>
-  <span class="seg" id="variants" role="group" aria-label="顯示"></span>
-  <input type="search" id="find" placeholder="搵畫面" aria-label="搵畫面">
-  <label class="zoom">大細 <input type="range" id="zoom" min="60" max="420" step="10"></label>
-  <button class="btn" id="map" type="button">更新地圖</button>
+<header id="top">
+  <button class="btn" id="burger" type="button" data-label="menu" data-title="menu">☰</button>
+  <button id="brand" type="button"><svg id="logo" viewBox="0 0 64 64" aria-hidden="true"><path class="frame-of-film" fill-rule="evenodd" d="M13 11h38a2 2 0 0 1 2 2v38a2 2 0 0 1-2 2H13a2 2 0 0 1-2-2V13a2 2 0 0 1 2-2zM16 14.5h3.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM25.5 14.5h3.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM35 14.5h3.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM44.5 14.5h3.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM16 44.5h3.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM25.5 44.5h3.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM35 44.5h3.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM44.5 44.5h3.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z"/><path class="loop" pathLength="100" transform="matrix(1.06 0 0 1.06 -1.9 -1.9)" d="M53 14C38 3 11 7 7 28C3 50 20 60 37 58C56 55 64 34 54 19C49 12 40 8 31 8"/><path class="tick" pathLength="100" d="M9 36C15 41 20 47 25 55C32 36 43 20 59 9"/></svg><span><b></b><span id="edge"></span></span></button>
+  <div id="crumbs"></div>
+  <span id="step"><button type="button" id="prev" data-label="prev" data-title="prev">‹</button><span id="count"></span><button type="button" id="next" data-label="next" data-title="next">›</button></span>
+  <span class="seg" id="sizes" role="group" data-label="size"></span>
+  <span class="seg" id="variants" role="group" data-label="show"></span>
   <button class="btn" id="openlist" type="button"></button>
 </header>
-<div id="guidebox"></div>
-<div id="kinds" role="group" aria-label="邊類畫面"></div>
-<main></main>
+<nav id="nav" data-label="nav">
+  <div id="findbox"><input type="search" id="find" data-hint="find" data-label="find" autocomplete="off"><kbd>⌘K</kbd></div>
+  <div id="tree"></div>
+  <div id="foot"><button type="button" id="status"></button><select id="lang" data-label="language"><option value="en">English</option><option value="zh">書面中文</option><option value="yue">廣東話</option></select></div>
+  <div class="edge" id="leftedge" role="separator" tabindex="0" aria-orientation="vertical" data-label="edge.left"></div>
+</nav>
+<div id="shade"></div>
+<div id="page">
+<div id="wall">
+  <div id="guidebox"></div>
+  <div id="intro"><div><h1></h1><p></p></div><label class="zoom"><span data-t="thumbs"></span> <input type="range" id="zoom" min="60" max="420" step="10"></label></div>
+  <div id="kinds" role="group" data-label="kinds"></div>
+  <main></main>
+</div>
 <div id="work" hidden>
-  <nav id="film" aria-label="呢個 flow 嘅畫面"></nav>
+  <nav id="film" data-label="strip"></nav>
   <div id="stage"></div>
   <div id="tools">
-    <span class="seg" role="group" aria-label="工具"><button type="button" id="select" title="拖個框，指住要改嘅位（V）">圈位<kbd>V</kbd></button><button type="button" id="hand" title="拖住張圖行（H，或者撳住 Space）">移動<kbd>H</kbd></button></span>
-    <span class="seg" role="group" aria-label="放大縮細"><button type="button" id="out" aria-label="縮細" title="縮細（-）">−</button><button type="button" id="percent" title="真實大細（1）"></button><button type="button" id="in" aria-label="放大" title="放大（+）。⌘ 加滾輪，或者 trackpad 兩指撐開都得">+</button><button type="button" id="fit" title="成張睇晒（0）">全張<kbd>0</kbd></button></span>
+    <span class="seg" role="group" data-label="tools"><button type="button" id="select" data-title="markhint"><span data-t="mark"></span><kbd>V</kbd></button><button type="button" id="hand" data-title="movehint"><span data-t="move"></span><kbd>H</kbd></button></span>
+    <span class="seg" role="group" data-label="zoom"><button type="button" id="out" data-label="out" data-title="out">−</button><button type="button" id="percent" data-title="real"></button><button type="button" id="in" data-label="in" data-title="in">+</button><button type="button" id="fit" data-title="fithint"><span data-t="fit"></span><kbd>0</kbd></button></span>
   </div>
-  <aside id="panel" aria-label="改呢個畫面">
+  <div class="edge" id="rightedge" role="separator" tabindex="0" aria-orientation="vertical" data-label="edge.right"></div>
+  <aside id="panel" data-label="panel">
     <h3></h3><small></small>
     <div id="form">
-      <label for="ask"><b>想點改？</b></label>
-      <textarea id="ask" placeholder="例如：兩個掣疊住咗，分開啲"></textarea>
+      <label for="ask"><b data-t="ask"></b></label>
+      <textarea id="ask" data-hint="askeg"></textarea>
       <div id="boxed"></div>
-      <div class="row"><button class="btn go" id="now" type="button">即刻交畀 Claude</button><button class="btn" id="later" type="button">加入清單</button><button class="btn" id="unbox" type="button">清除個框</button></div>
+      <div class="row"><button class="btn go" id="now" type="button" data-t="send"></button><button class="btn" id="later" type="button" data-t="later"></button><button class="btn" id="unbox" type="button" data-t="unbox"></button></div>
     </div>
     <div id="cards"></div>
   </aside>
 </div>
+</div>
 <dialog id="mapask" aria-labelledby="maphead"><form method="dialog">
-  <h2 id="maphead">更新地圖</h2>
-  <p class="quiet">Claude 會喺個 app 度行一次，加返新畫面、修好去唔到嘅、拎走冇咗嘅。佢唔會改你個 app。</p>
-  <label for="mapwish"><b>有冇指定要加咩？</b>（可以留空）</label>
-  <textarea id="mapwish" placeholder="例如：加埋所有 Case，同埋設定頁"></textarea>
-  <div class="row"><button class="btn go" id="mapgo" type="submit" value="go">叫 Claude 更新</button><button class="btn" type="submit" value="">取消</button></div>
+  <h2 id="maphead" data-t="mapup"></h2>
+  <label class="way"><input type="radio" name="way" value="walk"><b data-t="m.walk"></b><span data-t="m.walkp"></span></label>
+  <label class="way"><input type="radio" name="way" value="tidy"><b data-t="m.tidy"></b><span data-t="m.tidyp"></span></label>
+  <label for="mapwish"><b data-t="m.wish"></b> <span data-t="optional"></span></label>
+  <textarea id="mapwish" data-hint="m.wisheg"></textarea>
+  <p class="quiet" data-t="m.safe"></p>
+  <div class="row"><button class="btn go" id="mapgo" type="submit" value="go" data-t="m.go"></button><button class="btn" type="submit" value="" data-t="cancel"></button></div>
 </form></dialog>
-<aside id="list" aria-label="修改清單" hidden></aside>
+<aside id="list" data-label="changes" hidden></aside>
 <div id="toast" role="status"></div>
 <script>
 const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
 const btn = (text, onclick, cls = "") => el("button", { type: "button", className: `btn ${cls}`, textContent: text, onclick });
-const saved = (k, d) => { try { return JSON.parse(localStorage.getItem("showmei." + k)) ?? d; } catch { return d; } };
-const save = (k, v) => localStorage.setItem("showmei." + k, JSON.stringify(v));
-const ui = { group: saved("group", "flow"), layout: "", size: saved("size", null), only: saved("only", null), find: "", zoom: saved("zoom", 170), session: null };
+const saved = (k, d) => { try { return JSON.parse(localStorage.getItem("dimroom." + k) ?? localStorage.getItem("showmei." + k)) ?? d; } catch { return d; } };
+const save = (k, v) => localStorage.setItem("dimroom." + k, JSON.stringify(v));
+const ui = { layout: "", size: saved("size", null), only: saved("only", null), find: "", zoom: saved("zoom", 170), session: null, folds: saved("folds", {}) };
 /** place: the screen being worked on. look: an order whose old and new pictures are on the stage, and which changed screen. */
-/** wall: the flow whose screens fill the page. Without it and without a place, the page shows one cover for each flow. */
+/** wall: the flow whose screens fill the page, or ~kinds or ~failed. Without it and without a place, the page shows one cover for each flow. */
 let data = null, seen = "", place = null, wall = null, look = null;
 const scrolls = {};
 const forms = saved("forms", {}), replies = {};
+
+/** What the board says, in the owner's language: words.json. "a|b" is one and many, {ai} the program that is connected. */
+let words = null, lang = saved("lang", null) ?? (navigator.languages.map((l) => (/^(yue|zh-(HK|MO))/i.test(l) ? "yue" : /^zh/i.test(l) ? "zh" : /^en/i.test(l) ? "en" : null)).find(Boolean) ?? "en");
+const LOCALE = { en: "en-HK", zh: "zh-HK", yue: "zh-HK" };
+const ai = () => { const all = [...new Set((data?.sessions ?? []).map((s) => s.client || "Claude"))]; return all.length === 1 ? all[0] : all.length ? "AI" : "Claude"; };
+function t(key, blanks = {}) {
+  let s = words[lang][key]; const some = s.split("|"); if (some.length > 1) s = some[blanks.n === 1 ? 0 : 1];
+  return s.replace(/\{(\w+)\}/g, (_, k) => blanks[k] ?? (k === "ai" ? ai() : ""));
+}
+function speak() {
+  document.documentElement.lang = { en: "en", zh: "zh-HK", yue: "yue-HK" }[lang]; $("#lang").value = lang;
+  for (const [mark, put] of [["t", (n, s) => (n.textContent = s)], ["label", (n, s) => n.setAttribute("aria-label", s)], ["title", (n, s) => (n.title = s)], ["hint", (n, s) => (n.placeholder = s)]]) for (const n of document.querySelectorAll(`[data-${mark}]`)) put(n, t(n.dataset[mark]));
+}
 
 const names = (all, ids) => all.filter((x) => !ids || ids.includes(x.id));
 const url = (base, file) => `${base}/${file.split("/").map(encodeURIComponent).join("/")}`;
@@ -147,11 +205,11 @@ const shotAt = (key) => data.capture?.shots[key];
 const shown = (flow) => names(data.config.variants, flow.variants).filter((v, _, all) => !ui.only || v.id === ui.only || !all.some((x) => x.id === ui.only));
 const flowOf = (id) => data.flows.find((f) => f.id === id);
 const stateOf = (t) => flowOf(t.flow)?.states.find((s) => s.id === t.state);
-const OPEN = ["ready", "working", "sent", "draft"], WORDS = { draft: "草稿", sent: "等 Claude 接", working: "做緊", ready: "等你批", accepted: "已收貨", undone: "已還原" };
+const OPEN = ["ready", "working", "sent", "draft"], stand = (s) => t("s." + s);
 const opened = () => data.orders.filter((o) => OPEN.includes(o.status));
 const live = (id) => data.sessions.some((s) => s.id === id);
 const say = (text) => { $("#toast").textContent = text; clearTimeout(say.t); say.t = setTimeout(() => ($("#toast").textContent = ""), 3200); };
-const copy = (text) => navigator.clipboard.writeText(text).then(() => say("已複製"), () => say("瀏覽器唔畀複製，請自己揀字"));
+const copy = (text) => navigator.clipboard.writeText(text).then(() => say(t("copied")), () => say(t("nocopy")));
 const command = (rest = "") => `cd '${data.root.replaceAll("'", "'\\''")}' && ${data.start}${rest}`;
 
 async function act(body, done) {
@@ -169,18 +227,81 @@ function segments(box, items, current, pick) {
   box.replaceChildren(...items.map(([id, name]) => { const b = el("button", { type: "button", textContent: name, onclick: () => { pick(id); look = null; draw(); } }); b.setAttribute("aria-pressed", String(id === current)); return b; }));
 }
 
-function badge(flow, state) {
-  const mine = opened().filter((o) => o.target.flow === flow && o.target.state === state);
-  if (!mine.length) return null;
-  const first = OPEN.find((s) => mine.some((o) => o.status === s));
-  return el("span", { className: "badge", textContent: WORDS[first] });
+const SIGNS = {
+  draft: '<path d="M2 10l.7-2.6L8.1 2 10 3.9 4.6 9.3z"/>', sent: '<circle cx="6" cy="6" r="4.7"/><path d="M6 3.5V6l1.7 1.2"/>',
+  working: '<circle cx="6" cy="6" r="4.7" pathLength="100" stroke-dasharray="65 35" transform="rotate(110 6 6)"/>', ready: '<path d="M9.3 2.3C6.5 .2 1.5 1 1.2 5.2C.9 9.3 4 11.1 7 10.7C10.5 10.2 12 6.3 10 3.5C9 2.1 7.5 1.3 5.8 1.4"/><rect x="4.3" y="4.3" width="3.4" height="3.4"/>',
+  accepted: '<path d="M1.5 6.8L4.6 10 10.5 2"/>', undone: '<path d="M4.3 1.8L1.8 4.3l2.5 2.5M1.8 4.3h5.4a3 3 0 0 1 0 6H4.5"/>', lost: '<path d="M6 1.3L11.2 10.6H.8zM6 4.8v2.5"/>',
+};
+/** The sign of how far an order is. The shapes differ, not only the colours. */
+function sign(what, title = "") { const n = document.createElementNS("http://www.w3.org/2000/svg", "svg"); n.setAttribute("viewBox", "0 0 12 12"); n.setAttribute("class", `sign ${what}`); n.innerHTML = (title && `<title>${title}</title>`) + SIGNS[what]; if (!title) n.setAttribute("aria-hidden", "true"); return n; }
+
+/** The mark and the film's edge print: what the AI does now, or else what waits for the owner. */
+function mark() {
+  const o = data.orders, has = (s) => o.some((x) => x.status === s), logo = $("#logo"), was = logo.dataset.is;
+  const now = o.some((x) => x.status === "working" && live(x.session)) ? "working" : has("ready") ? "ready" : has("sent") || has("working") ? "sent" : (was && was !== "idle" && was !== "done" && has("accepted")) || mark.until > Date.now() ? "done" : "idle";
+  const n = place ? flowOf(place.flow).states.findIndex((s) => s.id === place.state) + 1 : 24;
+  $("#edge").textContent = `${n} ▸ ${n}A ▸ DIM 800 ▸ ${t("edge." + now)}`; $("#brand b").textContent = data.config.name; $("#brand").title = `dimroom · ${data.config.name}`;
+  if (now === was) return;
+  // The loop is the logo. The tick only says for a moment that the last order is accepted.
+  if (now === "done") { mark.until = Date.now() + 4000; setTimeout(mark, 4050); } else mark.until = 0;
+  const loop = logo.querySelector(".loop"), { strokeDashoffset: at, opacity } = getComputedStyle(loop); logo.dataset.is = now; logo.setAttribute("class", now);
+  // Work that ends closes the loop from where the pencil was.
+  if (was === "working" && now !== "sent" && !matchMedia("(prefers-reduced-motion:reduce)").matches) loop.animate([{ strokeDashoffset: at, opacity }, { strokeDashoffset: 0, opacity: 1 }], { duration: 220, easing: "ease-out" });
+  const film = logo.querySelector(".frame-of-film").getAttribute("d"), red = "#e0523a", line = (d, more) => `<path d="${d}" pathLength="100" fill="none" stroke-linecap="round" ${more}/>`, d = loop.getAttribute("d");
+  const over = now === "done" ? line(logo.querySelector(".tick").getAttribute("d"), `stroke="${red}" stroke-width="9"`) : line(d, now === "sent" ? 'stroke="#e0a040" stroke-width="7" stroke-dasharray="4 10.3"' : `stroke="${red}" stroke-width="7" stroke-dasharray="${now === "working" ? 60 : 100} 100"`);
+  $("link[rel=icon]").href = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1c1c1c"/><g transform="translate(5 5) scale(.84)"><path fill="#f2f2f2" fill-rule="evenodd" d="${film}"/>${over}</g></svg>`);
 }
+
+/** Makes an edge draggable. Arrow keys move it too, and a double click puts it back. */
+function edge(id, name, start, least, most, side) {
+  const n = $(id), room = () => Math.max(least, Math.min(most, innerWidth * 0.45)); let wide = saved(name, start);
+  const put = (w, keep = true) => { wide = Math.round(Math.max(least, Math.min(room(), w))); document.documentElement.style.setProperty(`--${name}`, wide + "px"); n.setAttribute("aria-valuenow", wide); if (keep) save(name, wide); };
+  n.setAttribute("aria-valuemin", least); n.setAttribute("aria-valuemax", most); put(wide, false); addEventListener("resize", () => put(saved(name, start), false));
+  n.onpointerdown = (ev) => {
+    if (ev.button) return;
+    ev.preventDefault(); n.setPointerCapture(ev.pointerId); n.classList.add("moving"); document.body.classList.add("sizing");
+    const from = ev.clientX, was = wide; n.onpointermove = (e) => put(was + (e.clientX - from) * side, false);
+    n.onpointerup = n.onpointercancel = () => { n.onpointermove = n.onpointerup = n.onpointercancel = null; n.classList.remove("moving"); document.body.classList.remove("sizing"); save(name, wide); };
+  };
+  n.ondblclick = () => put(start);
+  n.onkeydown = (ev) => { const by = { ArrowLeft: -16, ArrowRight: 16 }[ev.key]; if (by) { ev.preventDefault(); ev.stopPropagation(); put(wide + by * side); } };
+}
+edge("#leftedge", "left", 272, 200, 420, 1); edge("#rightedge", "right", 340, 280, 560, -1);
+
+/** The order that says most about these screens. */
+const topOrder = (flow, states) => { const mine = opened().filter((o) => o.kind !== "map" && o.target.flow === flow && (!states || states.some((s) => s.id === o.target.state))); return OPEN.find((s) => mine.some((o) => o.status === s)); };
+const badge = (flow, state) => { const top = topOrder(flow, [{ id: state }]); return top ? el("span", { className: "badge" }, sign(top), stand(top)) : null; };
+const failing = (flow, s) => names(data.config.sizes, flow.sizes).some((z) => names(data.config.variants, flow.variants).some((v) => shotAt(keyOf(flow.id, s.id, v.id, z.id))?.problem));
+
+/**
+ * The parts of a flow, from the chapters the AI wrote. An older map has none, but often says "Part 2 · Question":
+ * then the words before the dot are the chapter. A part without a name holds screens that stand alone.
+ */
+const cut = (s) => { const [a, ...rest] = s.name.split(" · "); return rest.length ? [a, rest.join(" · ")] : [null, s.name]; };
+function parts(flow) {
+  if (parts.of.has(flow)) return parts.of.get(flow);
+  const own = flow.states.some((s) => s.chapter), all = [];
+  for (const s of flow.states) {
+    const name = own ? s.chapter ?? null : cut(s)[0], last = all.at(-1);
+    if (last && last.name === name) last.states.push(s); else all.push({ name, states: [s] });
+  }
+  const joined = [];
+  for (const p of all) {
+    const alone = !p.name || (!own && p.states.length < 2), last = joined.at(-1);
+    if (alone && last && !last.name) last.states.push(...p.states); else joined.push(alone ? { name: null, states: p.states } : p);
+  }
+  if (!own) for (const p of joined) if (p.name) p.short = true;
+  joined.forEach((p, i) => (p.key = `${flow.id}:${i}`)); parts.of.set(flow, joined); return joined;
+}
+parts.of = new WeakMap();
+const nameIn = (p, s) => (p?.short ? cut(s)[1] : s.name);
+const partOf = (flow, id) => parts(flow).find((p) => p.states.some((s) => s.id === id));
 
 function picture(e, v, size) {
   const shot = shotAt(keyOf(e.flow.id, e.state.id, v.id, size.id)), frame = el("span", { className: "frame" });
   frame.style.aspectRatio = `${size.width} / ${size.height}`;
   if (shot?.file) frame.append(el("img", { src: src(shot), loading: "lazy", decoding: "async", alt: `${e.state.name}, ${v.name}` }));
-  else frame.append(el("span", { className: "none" + (shot ? " bad" : ""), textContent: shot ? `去唔到：${shot.problem}` : "未影" }));
+  else frame.append(el("span", { className: "none" + (shot ? " bad" : ""), textContent: shot ? t("noway", { why: shot.problem }) : t("notyet") }));
   return el("button", { type: "button", className: "shot", title: `${e.flow.name} · ${e.state.name} · ${v.name}`, onclick: () => go(e.flow.id, e.state.id) }, frame, badge(e.flow.id, e.state.id));
 }
 
@@ -190,103 +311,181 @@ const up = () => go(place && flowOf(place.flow).states.length > 1 ? place.flow :
 function fromHash() {
   if (!data) return;
   const [f, s] = decodeURIComponent(location.hash.slice(1)).split("/"), was = place;
-  wall = !s && flowOf(f)?.states.length > 1 ? f : null;
+  wall = f === "~kinds" || f === "~failed" || (!s && flowOf(f)?.states.length > 1) ? f : null;
   place = flowOf(f)?.states.some((x) => x.id === s) ? { flow: f, state: s } : null;
   if (look && (!place || look.target.flow !== f || look.target.state !== s)) look = null;
-  draw(); if (!place) scrollTo(0, scrolls[wall ?? ""] ?? 0); else if (!was || was.flow !== f || was.state !== s) $("#panel").scrollTop = 0;
+  // The way to where the owner is stays open in the map.
+  // What only the way opened closes again when the owner goes elsewhere.
+  for (const k of fromHash.opened ?? []) delete ui.folds[k];
+  fromHash.opened = flowOf(f) ? [f, place && partOf(flowOf(f), s).key].filter((k) => k && !ui.folds[k]) : [];
+  for (const k of fromHash.opened) ui.folds[k] = true;
+  ui.layout = ""; document.body.classList.remove("navopen");
+  draw(); $("#tree .at")?.scrollIntoView({ block: "nearest" });
+  if (!place) $("#page").scrollTo(0, scrolls[wall ?? ""] ?? 0); else if (!was || was.flow !== f || was.state !== s) { $("#page").scrollTo(0, 0); $("#panel").scrollTop = 0; }
 }
 
 function draw() {
   if (!data) return;
-  const { config, flows, capture } = data;
-  const flow = place && flowOf(place.flow), sizes = flow ? names(config.sizes, flow.sizes) : config.sizes;
+  const { config, flows, capture } = data, flow = place && flowOf(place.flow), on = flow ?? flowOf(wall), sizes = on ? names(config.sizes, on.sizes) : config.sizes;
   if (!config.sizes.some((s) => s.id === ui.size)) ui.size = config.sizes[0].id;
   if (!config.variants.some((v) => v.id === ui.only)) ui.only = null;
-  const size = sizes.find((s) => s.id === ui.size) ?? sizes[0];
-  document.documentElement.style.setProperty("--w", ui.zoom + "px");
-  segments($("#sizes"), sizes.map((s) => [s.id, `${s.name} ${s.width}×${s.height}`]), size.id, (id) => save("size", ui.size = id));
-  segments($("#variants"), config.variants.length < 2 ? [] : [[null, "全部"], ...config.variants.map((v) => [v.id, v.name])], ui.only, (id) => save("only", ui.only = id));
-  $("main").hidden = $("#find").hidden = $(".zoom").hidden = !!place; $("#map").hidden = !!place || !!wall || !flows.length || !capture; guide(); $("#work").hidden = !place; $("#back").hidden = $("#flow").hidden = !place && !wall;
-  $("#back").textContent = place && flow.states.length > 1 ? `← ${flow.name}` : "← 首頁";
-  const at = place?.flow ?? wall; $("#flow").replaceChildren(...flows.map((f) => el("option", { value: f.id, textContent: f.name, selected: f.id === at })));
-  const ready = opened().filter((o) => o.status === "ready").length;
-  $("#openlist").textContent = `修改清單 ${opened().length}${ready ? ` · ${ready} 張等你批` : ""}`; $("#openlist").classList.toggle("go", ready > 0);
-  document.title = `${ready ? `(${ready}) ` : ""}${config.name} · showmei 燒味`;
-  const shots = Object.values(capture?.shots ?? {}), bad = shots.filter((s) => s.problem).length;
-  $("#about").textContent = place ? "" : capture ? `${config.name} · ${shots.length - bad} 張${bad ? ` · ${bad} 張去唔到` : ""} · ${new Date(capture.finished * 1000).toLocaleString("zh-HK", { dateStyle: "medium", timeStyle: "short" })}` : config.name;
-  if (place) { $("#group").hidden = $("#kinds").hidden = true; drawWork(flow, size); } else drawAll(size);
-  // Nothing to sort or search yet.
-  if (!flows.length) for (const id of ["#group", "#kinds", "#sizes", "#variants", "#find", ".zoom"]) $(id).hidden = true;
+  const size = sizes.find((s) => s.id === ui.size) ?? sizes[0], ready = opened().filter((o) => o.status === "ready").length;
+  document.documentElement.style.setProperty("--w", ui.zoom + "px"); speak();
+  segments($("#sizes"), sizes.map((s) => [s.id, s.name]), size.id, (id) => save("size", ui.size = id));
+  [...$("#sizes").children].forEach((b, i) => (b.title = `${sizes[i].width} × ${sizes[i].height}`));
+  segments($("#variants"), config.variants.length < 2 ? [] : [[null, t("all")], ...config.variants.map((v) => [v.id, v.name])], ui.only, (id) => save("only", ui.only = id));
+  $("#openlist").replaceChildren(...(ready ? [sign("ready"), t("foryou", { n: ready })] : [`${t("changes")} ${opened().length || ""}`])); $("#openlist").classList.toggle("go", ready > 0);
+  document.title = `${ready ? `(${ready}) ` : ""}${flow ? stateOf(place).name : on?.name ?? config.name} · dimroom`;
+  $("#wall").hidden = !!place; $("#work").hidden = !place;
+  aside(); mark(); crumbs(flow); drawTree(); guide();
+  if (place) drawWork(flow, size); else drawAll(size);
+  // Nothing to sort yet.
+  if (!flows.length) for (const id of ["#kinds", "#sizes", "#variants", "#intro"]) $(id).hidden = true;
   if (!$("#list").hidden) drawList();
-  document.documentElement.style.setProperty("--head", $("body > header").offsetHeight + "px");
 }
 
+/** The map is beside the page where there is room for it. A screen needs the room itself, so there the map waits behind ☰. */
+const slim = matchMedia("(max-width:1080px)"), aside = () => document.body.classList.toggle("one", !!place || slim.matches);
+slim.onchange = () => aside();
+
+function crumbs(flow) {
+  const way = [], add = (name, to, far) => way.push([name, to, far]), on = flow ?? flowOf(wall);
+  add(t("overview"), "", true);
+  if (wall === "~kinds") add(t("bykind")); else if (wall === "~failed") add(t("failed"));
+  if (on && (on.states.length > 1 || !flow)) add(on.name, on.id, true);
+  if (flow) { const p = partOf(flow, place.state); if (p.name) add(p.name, on.id, true); add(flow.states.length > 1 ? nameIn(p, stateOf(place)) : flow.name); }
+  $("#crumbs").replaceChildren(...way.flatMap(([name, to, far], i) => { const last = i === way.length - 1, n = last ? el("b", { textContent: name, title: name }) : el("button", { type: "button", textContent: name, title: name, onclick: () => go(to) }), sep = el("i", { textContent: "/" }); if (!last && far) n.className = sep.className = "far"; return last ? [n] : [n, sep]; }));
+  $("#step").hidden = !flow || flow.states.length < 2;
+  if (flow) { const at = flow.states.findIndex((s) => s.id === place.state); $("#count").textContent = `${at + 1} / ${flow.states.length}`; $("#prev").disabled = !at; $("#next").disabled = at === flow.states.length - 1; }
+}
+function walk(by) { const all = flowOf(place.flow).states, next = all[all.findIndex((s) => s.id === place.state) + by]; if (next) { look = null; go(place.flow, next.id); } }
+
+/** One line of the map. `fold` is the key it opens and closes by. */
+function line(name, { deep = 0, at = false, fold, key, count, num, mark, from, onclick }) {
+  const open = fold && !!ui.folds[fold], n = el("div", { className: "line" + (at ? " at" : "") });
+  n.style.setProperty("--deep", deep);
+  const toggle = () => { ui.folds[fold] = !ui.folds[fold]; fromHash.opened = (fromHash.opened ?? []).filter((k) => k !== fold); save("folds", ui.folds); drawTree(); };
+  if (fold) { const b = el("button", { type: "button", className: "fold", onclick: toggle, tabIndex: -1 }); b.setAttribute("aria-label", t("open", { name })); b.setAttribute("aria-expanded", String(open)); n.append(b); }
+  const b = el("button", { type: "button", className: "name", title: name, onclick: onclick ?? toggle }, num != null && el("small", { className: "num", textContent: num }), el("span", {}, name, from && el("small", { className: "from", textContent: from })), mark && sign(mark, mark === "lost" ? t("failed") : stand(mark)), count != null && el("small", { textContent: count }));
+  b.dataset.key = key ?? fold; if (at) b.setAttribute("aria-current", "page"); if (fold) b.dataset.fold = fold;
+  n.append(b); return n;
+}
+
+/** The groups of flows, as the AI named them. Flows without a group are together at the end. */
+function groups() {
+  const all = new Map(); for (const f of data.flows) { const g = f.group ?? ""; all.set(g, [...(all.get(g) ?? []), f]); }
+  return [...all].sort((a, b) => !a[0] - !b[0]).map(([g, list]) => [g || t(all.size > 1 ? "other" : list.some((f) => f.states.length > 1) ? "flows" : "pages"), list]);
+}
+
+const matches = (f, p, s, asked) => { const text = `${f.id} ${f.name} ${f.group ?? ""} ${p?.name ?? ""} ${s.id} ${s.name} ${s.layout ?? ""}`.toLowerCase(); return asked.every((w) => text.includes(w)); };
+function drawTree() {
+  const tree = $("#tree"), { flows, capture } = data, held = tree.contains(document.activeElement) && document.activeElement.dataset.key, top = tree.scrollTop, asked = ui.find.toLowerCase().split(/\s+/).filter(Boolean), rows = [];
+  const markOf = (f, states) => topOrder(f.id, states) ?? ((states ?? f.states).some((s) => failing(f, s)) ? "lost" : null);
+  if (asked.length) {
+    const hits = flows.flatMap((f) => parts(f).flatMap((p) => p.states.filter((s) => matches(f, p, s, asked)).map((s) => [f, p, s])));
+    rows.push(...hits.slice(0, 60).map(([f, p, s]) => line(f.states.length > 1 ? nameIn(p, s) : f.name, { key: `${f.id}/${s.id}`, at: place?.flow === f.id && place.state === s.id, from: f.states.length > 1 ? [f.name, p.name].filter(Boolean).join(" › ") : f.group, mark: markOf(f, [s]), onclick: () => go(f.id, s.id) })));
+    if (!hits.length) rows.push(el("p", { className: "quiet", textContent: t("nomatch") })); else if (hits.length > 60) rows.push(el("p", { className: "quiet", textContent: t("more", { n: hits.length - 60 }) }));
+  } else if (flows.length) {
+    const lost = flows.reduce((n, f) => n + f.states.filter((s) => failing(f, s)).length, 0), busy = data.orders.some((o) => o.kind === "map" && OPEN.includes(o.status));
+    rows.push(line(t("overview"), { key: "~", at: !place && !wall, onclick: () => go("") }), line(t("bykind"), { key: "~kinds", at: wall === "~kinds", onclick: () => go("~kinds") }));
+    if (lost || wall === "~failed") rows.push(line(t("failed"), { key: "~failed", at: wall === "~failed", count: lost, mark: lost ? "lost" : null, onclick: () => go("~failed") }));
+    const head = el("h2", {}, t("map"), capture && !busy && el("button", { type: "button", className: "link", textContent: t("update"), onclick: () => mapDialog(false) })); rows.push(head);
+    if (capture && !busy && flows.some((f) => f.states.length > 8 && !f.states.some((s) => s.chapter))) rows.push(el("p", {}, el("button", { type: "button", className: "link", textContent: t("tidylink"), onclick: () => mapDialog(true) })));
+    for (const [g, list] of groups()) {
+      const key = `+${g}`; ui.folds[key] ??= true; rows.push(line(g, { fold: key, count: list.length }));
+      if (ui.folds[key]) for (const f of list) {
+        const one = f.states.length < 2; rows.push(line(f.name, { deep: 1, fold: one ? null : f.id, key: f.id, at: one ? place?.flow === f.id : wall === f.id, count: one ? null : f.states.length, mark: ui.folds[f.id] && !one ? null : markOf(f), onclick: () => go(f.id, one ? f.states[0].id : "") }));
+        if (one || !ui.folds[f.id]) continue;
+        for (const p of parts(f)) {
+          if (p.name) rows.push(line(p.name, { deep: 2, fold: p.key, count: p.states.length, mark: ui.folds[p.key] ? null : markOf(f, p.states) }));
+          if (!p.name || ui.folds[p.key]) for (const s of p.states) rows.push(line(nameIn(p, s), { deep: p.name ? 3 : 2, key: `${f.id}/${s.id}`, num: f.states.indexOf(s) + 1, at: place?.flow === f.id && place.state === s.id, mark: markOf(f, [s]), onclick: () => go(f.id, s.id) }));
+        }
+      }
+    }
+  }
+  tree.replaceChildren(...rows); tree.scrollTop = top;
+  if (held) [...tree.querySelectorAll(".name")].find((b) => b.dataset.key === held)?.focus({ preventScroll: true });
+  const s = data.sessions, busy = data.orders.find((o) => o.status === "working" && live(o.session));
+  $("#status").replaceChildren(el("span", { className: "dot" + (busy || s.some((x) => x.waiting) ? " on" : "") }), s.length ? `${ai()} · ${busy ? t("doing", { id: busy.id }) : s.some((x) => x.waiting) ? t("waiting") : t("notwaiting")}` : t("noai")); $("#status").title = $("#status").textContent;
+}
+// Up and down go from line to line, right opens and left closes, as in a file list.
+$("#tree").addEventListener("keydown", (ev) => {
+  const all = [...$("#tree").querySelectorAll(".name")], at = all.indexOf(document.activeElement), fold = document.activeElement.dataset?.fold, to = { ArrowDown: at + 1, ArrowUp: at - 1 }[ev.key];
+  if (at < 0 || !["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(ev.key)) return;
+  ev.preventDefault(); ev.stopPropagation();
+  if (to != null) return to < 0 ? $("#find").focus() : all[to]?.focus();
+  if (fold && !!ui.folds[fold] !== (ev.key === "ArrowRight")) { ui.folds[fold] = ev.key === "ArrowRight"; save("folds", ui.folds); drawTree(); }
+});
+
 function cover(flow, size) {
-  const v = shown(flow)[0], keys = flow.states.map((s) => keyOf(flow.id, s.id, v.id, size.id)), first = keys.map(shotAt).find((s) => s?.file), bad = keys.filter((k) => shotAt(k)?.problem).length;
-  const mine = opened().filter((o) => o.target.flow === flow.id), top = OPEN.find((s) => mine.some((o) => o.status === s)), frame = el("span", { className: "frame" }, first ? el("img", { src: src(first), alt: "" }) : el("span", { className: "none", textContent: "未影" }));
+  const v = shown(flow)[0], states = [flow.states.find((s) => s.id === flow.cover), ...flow.states].filter(Boolean), first = states.map((s) => shotAt(keyOf(flow.id, s.id, v.id, size.id))).find((s) => s?.file), bad = flow.states.filter((s) => shotAt(keyOf(flow.id, s.id, v.id, size.id))?.problem).length;
+  const top = topOrder(flow.id), frame = el("span", { className: "frame" }, first ? el("img", { src: src(first), alt: "" }) : el("span", { className: "none", textContent: t("notyet") })), many = t("screens", { n: flow.states.length });
   frame.style.aspectRatio = `${size.width} / ${size.height}`;
-  const n = el("div", { className: "state cover" }, el("button", { type: "button", className: "shot", onclick: () => go(flow.id) }, frame, top && el("span", { className: "badge", textContent: `${WORDS[top]} ${mine.filter((o) => o.status === top).length}` })),
-    el("div", { className: "cap" }, el("b", { textContent: flow.name, title: flow.name }), el("span", { className: bad ? "bad" : "", textContent: `${flow.states.length} 個畫面${bad ? `，${bad} 個去唔到` : ""}` })));
-  n.querySelector("button").setAttribute("aria-label", `${flow.name}，${flow.states.length} 個畫面`); n.style.setProperty("--n", 1); return n;
+  const n = el("div", { className: "state" }, el("button", { type: "button", className: "shot", onclick: () => go(flow.id) }, frame, top && el("span", { className: "badge" }, sign(top), stand(top))),
+    el("div", { className: "cap" }, el("b", { textContent: flow.name, title: flow.name }), flow.summary && el("span", { className: "sum", textContent: flow.summary, title: flow.summary }), el("span", { className: bad ? "bad" : "", textContent: many + (bad ? ` · ${t("nfailed", { n: bad })}` : "") })));
+  n.querySelector("button").setAttribute("aria-label", `${flow.name}, ${many}`); n.style.setProperty("--n", 1); return n;
 }
 
 /** What to do next, worked out from what is there. It leaves by itself after the first order about a screen. */
 function guide() {
   const box = $("#guidebox"); box.hidden = !!place || !!wall;
-  const mapping = data.orders.find((o) => o.kind === "map" && OPEN.includes(o.status)), some = !!data.flows.length && !!data.capture;
+  const mapping = data.orders.find((o) => o.kind === "map" && !o.tidy && OPEN.includes(o.status)), some = !!data.flows.length && !!data.capture;
   // Screens appear one flow at a time, so the first map is only done when its order is.
-  const mapped = some && !["sent", "working"].includes(mapping?.status), steps = [["連 Claude", !!data.sessions.length], ["畫地圖", mapped], ["圈位落單", data.orders.some((o) => o.kind !== "map")]], at = steps.findIndex(([, done]) => !done);
+  const mapped = some && !["sent", "working"].includes(mapping?.status), steps = [[t("step1"), !!data.sessions.length], [t("step2"), mapped], [t("step3"), data.orders.some((o) => o.kind !== "map")]], at = steps.findIndex(([, done]) => !done);
   if (some && steps[2][1]) return box.replaceChildren();
-  const state = [at, mapping?.status, mapping?.id, mapped].join();
+  const state = [at, mapping?.status, mapping?.id, mapped, lang, ai()].join();
   // Words being typed here stay.
   if (box.dataset.state === state && box.firstChild) return;
   box.dataset.state = state;
   const n = el("section", { id: "guide" }), list = el("ol", {}, ...steps.map(([name, done], i) => { const li = el("li", { className: done ? "done" : "", textContent: done ? name : `${i + 1}. ${name}` }); if (i === at) li.setAttribute("aria-current", "step"); return li; }));
   const say = (title, ...kids) => n.append(list, el("h2", { textContent: title }), ...kids), p = (text) => el("p", { textContent: text });
-  if (at === 0) say("先開 Claude", p("開個 terminal，貼呢句。Claude 開咗之後，返嚟呢版就得。"), cmd(command()));
-  else if (at === 1 && mapping?.status === "ready") say("Claude 有嘢想問你", p(mapping.notes.at(-1).text), btn("去覆佢", () => { $("#list").hidden = false; drawList(); }, "go"));
-  else if (at === 1 && mapping) say(mapping.status === "working" ? "Claude 行緊你個 app" : "等緊 Claude 接手", p("每行完一個流程，下面就會多一個。Claude Code 可能要你批准佢做嘢，如果好耐都冇動靜，去佢個 terminal 睇吓。"));
+  if (at === 0) say(t("g1"), p(t("g1p")), cmd(command()));
+  else if (at === 1 && mapping?.status === "ready") say(t("gask"), p(mapping.notes.at(-1).text), btn(t("answer"), () => { $("#list").hidden = false; drawList(); }, "go"));
+  else if (at === 1 && mapping) say(mapping.status === "working" ? t("gwalk") : t("gwait"), p(t("gwalkp")));
   else if (at === 1) {
-    const wish = el("textarea", { placeholder: "例如：先行登入同落單嗰部分" }); wish.setAttribute("aria-label", "想先睇邊部分？可以留空");
-    say("想唔想 Claude 行一次你個 app？", p("佢會搵出主要嘅頁同流程，每個畫面影低，擺晒喺呢塊板。佢唔會改你個 app。"), p("呢步要用 Claude 嘅 token。之後再影相就唔使。"), el("label", {}, el("b", { textContent: "想先睇邊部分？" }), "（可以留空）"), wish, el("div", { className: "row" }, btn("開始探索", () => askMap(wish.value), "go")));
-  } else say("揀個畫面，圈住要改嘅位", p("撳入一個畫面，喺圖上面拖個框，寫想點改，再撳「即刻交畀 Claude」。改完會有新舊對比畀你睇，唔啱可以還原。"));
+    const wish = el("textarea", { placeholder: t("gwhereeg") }); wish.setAttribute("aria-label", `${t("gwhere")} ${t("optional")}`);
+    say(t("gmap"), p(t("gmapp")), p(t("gcost")), el("label", {}, el("b", { textContent: t("gwhere") }), ` ${t("optional")}`), wish, el("div", { className: "row" }, btn(t("explore"), () => askMap(wish.value), "go")));
+  } else say(t("gmark"), p(t("gmarkp", { button: t("send") })));
   box.replaceChildren(n);
 }
-async function askMap(text) {
-  return act({ do: "map", text, session: live(ui.session) ? ui.session : null }, data.sessions.some((s) => s.waiting) ? "已交畀 Claude" : "已排隊，等 Claude 接");
+const sentTo = (session) => (data.sessions.some((s) => s.waiting && (!session || s.id === session)) ? t("handed") : t("queued"));
+async function askMap(text, tidy = false) {
+  const session = live(ui.session) ? ui.session : null;
+  return act({ do: "map", text: text.trim() || t(tidy ? "mapnames" : "mapup"), tidy, language: lang, session }, sentTo(session));
 }
+function mapDialog(tidy) { $(`#mapask [value=${tidy ? "tidy" : "walk"}]`).checked = true; $("#mapask").returnValue = ""; $("#mapask").showModal(); }
 
 function drawAll(size) {
-  const { config, flows } = data;
-  segments($("#group"), wall ? [] : [["flow", "跟 flow"], ["layout", "跟類型"]], ui.group, (id) => save("group", ui.group = id));
+  const { config, flows, capture } = data, on = flowOf(wall), all = on ? [on] : flows.filter((f) => names(config.sizes, f.sizes).some((s) => s.id === size.id));
+  const wanted = (f, s) => wall !== "~failed" || failing(f, s), shots = Object.values(capture?.shots ?? {});
+  $("#intro").hidden = false; $("#intro h1").textContent = on?.name ?? { "~kinds": t("bykind"), "~failed": t("failed") }[wall] ?? config.name;
+  const count = all.reduce((n, f) => n + f.states.filter((s) => wanted(f, s)).length, 0), when = capture && new Date(capture.finished * 1000).toLocaleString(LOCALE[lang], { dateStyle: "medium", timeStyle: "short" });
+  $("#intro p").textContent = on ? [on.summary, t("screens", { n: count })].filter(Boolean).join(" · ") : [t("screens", { n: count }), !wall && t("pictures", { n: shots.filter((s) => s.file).length }), !wall && when && t("taken", { when })].filter(Boolean).join(" · ");
   // The kinds of screen here, most common first.
-  const kinds = new Map(); for (const f of wall ? [flowOf(wall)] : flows) for (const s of f.states) { const l = s.layout ?? "其他"; kinds.set(l, (kinds.get(l) ?? 0) + 1); }
+  const kinds = new Map(); for (const f of all) for (const s of f.states) if (wanted(f, s)) { const l = s.layout ?? t("other"); kinds.set(l, (kinds.get(l) ?? 0) + 1); }
   if (!kinds.has(ui.layout)) ui.layout = "";
-  $("#kinds").hidden = kinds.size < 2;
-  $("#kinds").replaceChildren(...[["", "全部"], ...[...kinds].sort((a, b) => b[1] - a[1]).map(([l]) => [l, l])].map(([l, name]) => { const b = el("button", { type: "button", onclick: () => { ui.layout = l; draw(); } }, name, l && el("small", { textContent: kinds.get(l) })); b.setAttribute("aria-pressed", String(l === ui.layout)); return b; }));
-  const words = ui.find.toLowerCase().split(/\s+/).filter(Boolean), groups = new Map();
-  const covers = !wall && ui.group === "flow" && !ui.layout && !words.length, used = flows.filter((f) => names(config.sizes, f.sizes).some((s) => s.id === size.id)), many = covers ? used.filter((f) => f.states.length > 1) : [];
-  // On the start page a section is a group: first its journeys, one cover each, then its single screens.
-  for (const f of many) { const key = f.group ?? "流程"; groups.has(key) || groups.set(key, []); groups.get(key).push({ flow: f, cover: true }); }
-  for (const flow of wall ? [flowOf(wall)] : flows) if (!many.includes(flow) && names(config.sizes, flow.sizes).some((s) => s.id === size.id)) for (const state of flow.states) {
-    const layout = state.layout ?? "其他";
-    if (ui.layout && layout !== ui.layout) continue;
-    const text = `${flow.id} ${flow.name} ${state.id} ${state.name} ${layout}`.toLowerCase();
-    if (!words.every((w) => text.includes(w))) continue;
-    // Flows of the same named group share one rail when each has a single screen.
-    const key = ui.group === "layout" ? layout : (covers || flow.states.length === 1) && flow.group ? flow.group : flow.name;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push({ flow, state });
+  $("#kinds").hidden = kinds.size < 2 || wall === "~kinds";
+  $("#kinds").replaceChildren(...[["", t("all")], ...[...kinds].sort((a, b) => b[1] - a[1]).map(([l]) => [l, l])].map(([l, name]) => { const b = el("button", { type: "button", onclick: () => { ui.layout = l; draw(); } }, name, l && el("small", { textContent: kinds.get(l) })); b.setAttribute("aria-pressed", String(l === ui.layout)); return b; }));
+  const rail = (kids) => el("div", { className: "rail" }, ...kids), section = (name, small, kids) => el("section", {}, name && el("h2", {}, name, el("small", { textContent: small })), rail(kids));
+  const screen = (flow, part, state, note) => {
+    const vs = shown(flow), n = el("div", { className: "state" }, el("div", { className: "pair" }, ...vs.map((v) => picture({ flow, state }, v, size))),
+      el("div", { className: "cap" }, el("b", { title: state.name }, on && el("i", { textContent: flow.states.indexOf(state) + 1 }), flow.states.length > 1 ? nameIn(part, state) : flow.name), note && el("span", { textContent: note })));
+    n.style.setProperty("--n", vs.length); return n;
+  };
+  const kept = (f, s) => wanted(f, s) && (!ui.layout || (s.layout ?? t("other")) === ui.layout), out = [];
+  const path = (f, p) => (f.states.length > 1 ? [f.name, p.name].filter(Boolean).join(" › ") : f.group);
+  if (on) {
+    for (const p of parts(on)) { const some = p.states.filter((s) => kept(on, s)); if (some.length) out.push(section(p.name, t("screens", { n: some.length }), some.map((s) => screen(on, p, s, s.layout)))); }
+  } else if (wall === "~kinds") {
+    for (const [l, n] of [...kinds].sort((a, b) => b[1] - a[1])) out.push(section(l, t("screens", { n }), all.flatMap((f) => parts(f).flatMap((p) => p.states.filter((s) => (s.layout ?? t("other")) === l).map((s) => screen(f, p, s, path(f, p)))))));
+  } else for (const [g, list] of groups()) {
+    // First its journeys, one cover each, then its single screens. A filter shows the screens themselves.
+    const here = list.filter((f) => all.includes(f)), covers = wall || ui.layout ? [] : here.filter((f) => f.states.length > 1);
+    const kids = here.filter((f) => !covers.includes(f)).flatMap((f) => parts(f).flatMap((p) => p.states.filter((s) => kept(f, s)).map((s) => screen(f, p, s, wall || ui.layout ? path(f, p) : f.summary))));
+    if (covers.length || kids.length) out.push(section(g, [covers.length && t("nflows", { n: covers.length }), kids.length && t("screens", { n: kids.length })].filter(Boolean).join(" · "), [...covers.map((f) => cover(f, size)), ...kids]));
   }
-  const sorted = ui.group === "layout" ? [...groups].sort((a, b) => a[0].localeCompare(b[0])) : [...groups];
-  $("main").replaceChildren(...sorted.map(([name, list]) => el("section", {}, el("h2", {}, name, el("small", { textContent: [[list.filter((e) => e.cover).length, "個流程"], [list.filter((e) => !e.cover).length, "個畫面"]].filter(([n]) => n).map((x) => x.join(" ")).join("、") })),
-    el("div", { className: "rail" }, ...list.map((e) => {
-      if (e.cover) return cover(e.flow, size);
-      const vs = shown(e.flow), n = el("div", { className: "state" }, el("div", { className: "pair" }, ...vs.map((v) => picture(e, v, size))),
-        el("div", { className: "cap" }, el("b", { textContent: e.state.name, title: e.state.name }), el("span", { textContent: ui.group === "layout" ? e.flow.name : e.state.layout ?? "" })));
-      n.style.setProperty("--n", vs.length); return n;
-    })))));
-  if (!sorted.length && flows.length) $("main").append(el("p", { id: "empty", textContent: "搵唔到。清除搜尋，或者揀返「全部」。" }));
+  $("main").replaceChildren(...out);
+  if (!out.length && flows.length) $("main").append(el("p", { id: "empty", textContent: t("nothing") }));
 }
 
 const formKey = () => `${data.root}|${place.flow}/${place.state}`;
@@ -295,17 +494,25 @@ const keep = () => { for (const k in forms) if (!forms[k].text && !forms[k].area
 const boxEl = (a, cls = "") => { const b = el("span", { className: `box ${cls}` }); Object.assign(b.style, { left: a[0] * 100 + "%", top: a[1] * 100 + "%", width: a[2] * 100 + "%", height: a[3] * 100 + "%" }); return b; };
 
 function drawWork(flow, size) {
-  const state = flow.states.find((s) => s.id === place.state), vs = shown(flow);
-  const film = $("#film"), left = film.dataset.flow === flow.id ? film.scrollLeft : 0;
-  film.replaceChildren(...flow.states.map((s) => {
-    const shot = shotAt(keyOf(flow.id, s.id, vs[0].id, size.id)), b = el("button", { type: "button", title: s.name, onclick: () => go(flow.id, s.id) }, el("span", { className: "thumb" }, shot?.file && el("img", { src: src(shot), loading: "lazy", alt: "" })), el("em", { textContent: s.name }), badge(flow.id, s.id));
-    b.setAttribute("aria-current", String(s === state)); return b;
-  }));
-  film.dataset.flow = flow.id; film.scrollLeft = left;
-  if (film.dataset.at !== `${flow.id}/${state.id}`) { film.dataset.at = `${flow.id}/${state.id}`; film.querySelector("[aria-current=true]").scrollIntoView({ block: "nearest", inline: "center" }); }
-  $("#panel h3").textContent = state.name; $("#panel h3 + small").textContent = `${flow.name} · ${flow.id}/${state.id}`;
+  const state = stateOf(place), vs = shown(flow), p = partOf(flow, state.id);
+  $("#panel h3").textContent = flow.states.length > 1 ? nameIn(p, state) : flow.name; $("#panel h3 + small").textContent = `${flow.id}/${state.id}`;
   if (document.activeElement !== $("#ask")) $("#ask").value = form().text;
-  drawStage(flow, state, vs, size); drawBoxed(); drawCards();
+  drawFilm(flow, state, vs[0], size); drawStage(flow, state, vs, size); drawBoxed(); drawCards();
+}
+
+function drawFilm(flow, state, v, size) {
+  const film = $("#film"), left = film.dataset.flow === flow.id ? film.scrollLeft : 0, held = film.contains(document.activeElement);
+  film.hidden = flow.states.length < 2;
+  film.replaceChildren(...parts(flow).map((p) => el("section", { className: p.states.includes(state) ? "on" : "" }, el("h4", { textContent: p.name ?? "", title: p.name ?? "" }), el("div", {}, ...p.states.map((s) => {
+    const shot = shotAt(keyOf(flow.id, s.id, v.id, size.id)), top = topOrder(flow.id, [s]) ?? (failing(flow, s) ? "lost" : null), n = flow.states.indexOf(s) + 1;
+    const b = el("button", { type: "button", title: `${n} ${nameIn(p, s)}`, onclick: () => go(flow.id, s.id) }, shot?.file && el("img", { src: src(shot), loading: "lazy", decoding: "async", alt: "" }), el("i", { textContent: n }), top && sign(top, top === "lost" ? t("failed") : stand(top)));
+    // A wide screen is cut to its left part, or few would fit.
+    b.style.width = `${Math.round(84 * Math.min(1.2, Math.max(0.56, size.width / size.height)))}px`; b.setAttribute("aria-label", b.title); b.setAttribute("aria-current", String(s === state)); return b;
+  })))));
+  film.dataset.flow = flow.id; film.scrollLeft = left;
+  const now = film.querySelector("[aria-current=true]"), at = `${flow.id}/${state.id}/${size.id}`;
+  if (film.dataset.at !== at) { film.dataset.at = at; film.scrollLeft += now.getBoundingClientRect().left - film.getBoundingClientRect().left - film.clientWidth / 2 + now.offsetWidth / 2; }
+  if (held) now.focus({ preventScroll: true });
 }
 
 /** Puts the picture on its sheet, which has its size from the start. Only an old picture of a long page can have another height than the new one. */
@@ -346,14 +553,14 @@ function fillStage(flow, state, vs, size) {
   if (order) {
     const key = look.key, change = order.changes.find((c) => c.key === key), shot = shotAt(key), file = shot?.file;
     const side = (name, address, height) => el("figure", {}, el("figcaption", { textContent: name }), lay(el("div", { className: "sheet" }), height, size, el("img", { src: address, alt: `${name} ${key}` }), change && boxEl(change.area, "diff")));
-    $("#stage").replaceChildren(...(file ? [side("改之前", url(`/before/${order.id}`, file), shot.height ? null : size.height), side("改之後", src(shot), shot.height ?? size.height)] : [el("p", { className: "bad", textContent: shot?.problem ?? "冇相" })]));
+    $("#stage").replaceChildren(...(file ? [side(t("before"), url(`/before/${order.id}`, file), shot.height ? null : size.height), side(t("after"), src(shot), shot.height ?? size.height)] : [el("p", { className: "bad", textContent: shot?.problem ?? t("nopicture") })]));
     return;
   }
   // A picture that is being drawn on stays where it is.
   if (drawStage.busy) return;
   $("#stage").replaceChildren(...vs.map((v) => {
     const key = keyOf(flow.id, state.id, v.id, size.id), shot = shotAt(key), area = form().area;
-    if (!shot?.file) return el("figure", {}, el("figcaption", { textContent: v.name }), el("p", { className: "bad", textContent: shot ? `去唔到：${shot.problem}` : "未影" }));
+    if (!shot?.file) return el("figure", {}, el("figcaption", { textContent: v.name }), el("p", { className: "bad", textContent: shot ? t("noway", { why: shot.problem }) : t("notyet") }));
     const sheet = lay(el("div", { className: "sheet draw" }), shot.height ?? size.height, size, el("img", { src: src(shot), alt: `${state.name}, ${v.name}`, draggable: false }), area?.key === key && boxEl(area.at));
     sheet.onpointerdown = (ev) => {
       if (ev.button) return;
@@ -371,7 +578,7 @@ function fillStage(flow, state, vs, size) {
         $("#ask").focus();
       };
     };
-    return el("figure", {}, el("figcaption", { textContent: v.name + (shot.below ? " · 呢頁向下仲有，未影到" : "") }), sheet);
+    return el("figure", {}, el("figcaption", { textContent: shot.below ? t("goeson", { name: v.name }) : v.name }), sheet);
   }));
 }
 
@@ -385,8 +592,8 @@ async function inside(shot, [x, y, w, h]) {
 }
 
 function drawBoxed() {
-  const a = form().area, words = [...new Set(a?.things.map((t) => t.text || "圖") ?? [])];
-  $("#boxed").textContent = !a ? "喺圖上面拖個框，指住要改嘅位。冇框就當成個畫面。" : words.length ? `框住：${words.slice(0, 6).join("、")}${words.length > 6 ? `，仲有 ${words.length - 6} 樣` : ""}` : "已經框咗。";
+  const a = form().area, some = [...new Set(a?.things.map((x) => x.text || t("image")) ?? [])];
+  $("#boxed").textContent = !a ? t("nobox") : some.length ? t("inbox", { what: some.length > 6 ? t("andmore", { what: some.slice(0, 6).join(t("comma")), n: some.length - 6 }) : some.join(t("comma")) }) : t("boxed");
   $("#unbox").hidden = !a; $("#now").disabled = $("#later").disabled = !$("#ask").value.trim();
 }
 
@@ -409,12 +616,11 @@ async function submit(now) {
   const id = await act({ do: "add", target, text, picture: shot?.file ? await marked(shot, f.area?.at, sizes.find((s) => s.id === z)) : null });
   if (!id) return drawBoxed();
   f.text = ""; f.area = null; keep(); $("#ask").value = "";
-  if (now) await send(id); else say("已加入清單");
+  if (now) await send(id); else say(t("added"));
   draw();
 }
 async function send(id, session = live(ui.session) ? ui.session : null) {
-  const waiting = data.sessions.some((s) => s.waiting && (!session || s.id === session));
-  if (await act({ do: "send", id, session }, waiting ? "已交畀 Claude" : "已排隊，等 Claude 接") && !data.sessions.length) { $("#list").hidden = false; drawList(); }
+  if (await act({ do: "send", id, session }, sentTo(session)) && !data.sessions.length) { $("#list").hidden = false; drawList(); }
 }
 
 function show(o, key = keyOf(o.target.flow, o.target.state, o.target.variant, o.target.size)) {
@@ -426,52 +632,52 @@ function show(o, key = keyOf(o.target.flow, o.target.state, o.target.variant, o.
 /** What an order cost. Only what is read for the first time counts here: reading again from the cache is far cheaper, so it is in the hint. */
 function cost(o) {
   if (!o.took) return null;
-  const many = (n) => (n >= 10000 ? `${(n / 10000).toFixed(1).replace(/\.0$/, "")} 萬` : n.toLocaleString()), sum = (k) => o.tokens.reduce((n, t) => n + t[k], 0), model = (m) => m.replace(/^claude-/, "");
-  const parts = [o.took < 90 ? `${o.took} 秒` : `${Math.round(o.took / 60)} 分鐘`, ...(o.tokens.length ? [`讀 ${many(sum("read"))}、寫 ${many(sum("written"))} token`, o.tokens.map((t) => model(t.model)).join("、")] : [])];
-  return el("p", { className: "quiet cost", textContent: parts.join(" · "), title: o.tokens.map((t) => `${model(t.model)}：新讀 ${many(t.read)}，重讀 ${many(t.again)}（平好多），寫 ${many(t.written)}`).join("\n") });
+  const many = (n) => new Intl.NumberFormat(LOCALE[lang], { notation: "compact", maximumFractionDigits: 1 }).format(n), sum = (k) => o.tokens.reduce((n, x) => n + x[k], 0), model = (m) => m.replace(/^claude-/, "");
+  const parts = [o.took < 90 ? t("secs", { n: o.took }) : t("mins", { n: Math.round(o.took / 60) }), ...(o.tokens.length ? [t("cost", { read: many(sum("read")), written: many(sum("written")) }), o.tokens.map((x) => model(x.model)).join(t("comma"))] : [])];
+  return el("p", { className: "quiet cost", textContent: parts.join(" · "), title: o.tokens.map((x) => t("costmore", { model: model(x.model), read: many(x.read), again: many(x.again), written: many(x.written) })).join("\n") });
 }
 
 /** What a map order added and took off, by flow. */
 function came(o) {
   const by = (list) => [...list.reduce((m, k) => { const [f, s] = k.split("/"); return m.set(f, [...(m.get(f) ?? []), s]); }, new Map())], { added, removed } = o.moves, name = (f) => flowOf(f)?.name ?? f;
-  return el("div", { className: "came" }, el("p", { className: "quiet", textContent: added.length || removed.length ? `加咗 ${added.length} 個畫面，拎走 ${removed.length} 個。` : "畫面冇增減。" }),
-    el("details", { open: true, hidden: !added.length }, el("summary", { textContent: "新加" }), ...by(added).map(([f, s]) => el("button", { type: "button", textContent: `${name(f)}（${s.length}）`, onclick: () => { $("#list").hidden = true; go(f, flowOf(f)?.states.length > 1 ? "" : s[0]); } }))),
-    removed.length > 0 && el("details", {}, el("summary", { textContent: "拎走咗" }), ...by(removed).map(([f, s]) => el("p", { className: "quiet", textContent: `${name(f)}（${s.length}）` }))),
-    o.broken.length > 0 && el("p", { className: "bad note", textContent: `${o.broken.length} 張仲去唔到：${o.broken[0]}` }));
+  return el("div", { className: "came" }, el("p", { className: "quiet", textContent: added.length || removed.length ? t("moves", { a: added.length, b: removed.length }) : t("nomoves") }),
+    el("details", { open: true, hidden: !added.length }, el("summary", { textContent: t("new") }), ...by(added).map(([f, s]) => el("button", { type: "button", textContent: `${name(f)} (${s.length})`, onclick: () => { $("#list").hidden = true; go(f, flowOf(f)?.states.length > 1 ? "" : s[0]); } }))),
+    removed.length > 0 && el("details", {}, el("summary", { textContent: t("gone") }), ...by(removed).map(([f, s]) => el("p", { className: "quiet", textContent: `${name(f)} (${s.length})` }))),
+    o.broken.length > 0 && el("p", { className: "bad note", textContent: t("still", { n: o.broken.length, why: o.broken[0] }) }));
 }
 
 function card(o, inList) {
-  const t = o.target, own = keyOf(t.flow, t.state, t.variant, t.size), lost = o.session && !live(o.session) && ["sent", "working"].includes(o.status);
+  const to = o.target, own = keyOf(to.flow, to.state, to.variant, to.size), known = o.session && !o.session.startsWith("no-id-"), lost = o.session && !live(o.session) && ["sent", "working"].includes(o.status);
   const others = o.changes.filter((c) => c.key !== own), label = (key) => { const [f, s, v, z] = key.split("/"); return `${flowOf(f)?.name ?? f} · ${stateOf({ flow: f, state: s })?.name ?? s} · ${v} · ${z}`; };
   const n = el("article", { className: `card ${o.status}` },
-    el("header", {}, el("b", { textContent: `#${o.id} ${o.kind === "map" ? "更新地圖" : inList ? stateOf(t)?.name ?? t.state : ""}` }), el("span", { className: "status", textContent: (o.undo && o.status !== "undone" ? "還原：" : "") + WORDS[o.status] + (o.session ? ` · ${o.session.slice(0, 8)}` : "") })),
-    ...(inList ? [o.notes[0], ...(o.notes.length > 1 ? [o.notes.at(-1)] : [])] : o.notes).map((x) => el("p", { className: `note ${x.who}`, textContent: x.text })));
+    el("header", {}, el("b", { textContent: `#${o.id} ${o.kind === "map" ? t(o.tidy ? "mapnames" : "mapup") : inList ? stateOf(to)?.name ?? to.state : ""}` }), el("span", { className: "status" }, sign(o.status), (o.undo && o.status !== "undone" ? t("undoing", { what: stand(o.status) }) : stand(o.status)) + (known ? ` · ${o.session.slice(0, 8)}` : ""))),
+    ...(inList ? [o.notes[0], ...(o.notes.length > 1 ? [o.notes.at(-1)] : [])] : o.notes).map((x) => { const p = el("p", { className: `note ${x.who}`, textContent: x.text }); p.dataset.who = data.sessions.find((s) => s.id === o.session)?.client || (known ? "Claude" : "AI"); return p; }));
   if (o.status === "ready") {
     if (o.kind === "map") n.append(came(o));
-    else if (o.checked === "none") n.append(el("p", { className: "quiet", textContent: "Claude 冇改到畫面，睇佢寫咩。" }));
+    else if (o.checked === "none") n.append(el("p", { className: "quiet", textContent: t("nochange") }));
     else {
-      n.append(el("p", { className: "quiet", textContent: `${o.changes.length} 個畫面有變${o.changes.some((c) => c.key === own) ? "" : "，但你指住嗰個睇落一樣"}。${o.checked === "flow" ? "淨係重新影咗呢個 flow。" : "全部 flow 都重新影咗。"}` }));
-      if (o.broken.length) n.append(el("p", { className: "bad note", textContent: `${o.broken.length} 個畫面而家去唔到：${o.broken[0]}` }));
-      n.append(el("div", { className: "row" }, btn("睇新舊", () => show(o))));
-      if (others.length) n.append(el("details", { open: false }, el("summary", { textContent: `另外 ${others.length} 個畫面都變咗` }), ...others.map((c) => el("button", { type: "button", textContent: label(c.key), onclick: () => show(o, c.key) }))));
+      n.append(el("p", { className: "quiet", textContent: [t("differ", { n: o.changes.length }), !o.changes.some((c) => c.key === own) && t("butsame"), t(o.checked === "flow" ? "oneflow" : "allflows")].filter(Boolean).join(lang === "en" ? " " : "") }));
+      if (o.broken.length) n.append(el("p", { className: "bad note", textContent: t("nowbroken", { n: o.broken.length, why: o.broken[0] }) }));
+      n.append(el("div", { className: "row" }, btn(t("compare"), () => show(o))));
+      if (others.length) n.append(el("details", { open: false }, el("summary", { textContent: t("others", { n: others.length }) }), ...others.map((c) => el("button", { type: "button", textContent: label(c.key), onclick: () => show(o, c.key) }))));
     }
-    const again = el("textarea", { value: replies[o.id] ?? "", placeholder: "仲有咩要改？", oninput: (e) => { replies[o.id] = e.target.value; } });
-    again.style.minHeight = "54px"; again.setAttribute("aria-label", `再改 #${o.id}`);
-    n.append(el("div", { className: "row" }, btn("收貨", () => { look = null; act({ do: "accept", id: o.id }, "收咗貨"); }, "go"), (o.kind === "map" || o.commits.length > 0 && !o.undo) && btn("還原", () => { look = null; act({ do: "undo", id: o.id }, o.kind === "map" ? "用返舊地圖" : "叫咗 Claude 還原"); })), again,
-      el("div", { className: "row" }, btn("再改", async () => { if (!again.value.trim()) return again.focus(); if (await act({ do: "redo", id: o.id, text: again.value }, "交返畀同一個 Claude")) { delete replies[o.id]; look = null; draw(); } })));
+    const again = el("textarea", { value: replies[o.id] ?? "", placeholder: t("againeg"), oninput: (e) => { replies[o.id] = e.target.value; } });
+    again.style.minHeight = "54px"; again.setAttribute("aria-label", t("againlabel", { id: o.id }));
+    n.append(el("div", { className: "row" }, btn(t("accept"), () => { look = null; act({ do: "accept", id: o.id }, t("accepted")); }, "go"), (o.kind === "map" || o.commits.length > 0 && !o.undo) && btn(t("undo"), () => { look = null; act({ do: "undo", id: o.id, text: t("undo") }, o.kind === "map" ? t("undomap") : t("undoasked")); })), again,
+      el("div", { className: "row" }, btn(t("again"), async () => { if (!again.value.trim()) return again.focus(); if (await act({ do: "redo", id: o.id, text: again.value }, t("same"))) { delete replies[o.id]; look = null; draw(); } })));
   }
   if (cost(o)) n.append(cost(o));
-  if (lost) n.append(el("p", { className: "quiet", textContent: "呢張單跟開嘅 Claude session 閂咗。開返佢：" }), cmd(command(` --resume ${o.session}`)));
+  if (lost) n.append(el("p", { className: "quiet", textContent: t(known ? "lost" : "lostfor") }), known ? cmd(command(` --resume ${o.session}`)) : "");
   // The list already says this once at its top.
-  if (o.status === "sent" && !lost && !data.sessions.length && !inList) n.append(el("p", { className: "quiet", textContent: "未有 Claude 連住，所以未有人接。開個新 terminal，貼呢句：" }), cmd(command()));
-  else if (o.status === "sent" && !lost && data.sessions.length && !data.sessions.some((s) => s.waiting) && !data.orders.some((x) => x.status === "working")) n.append(el("p", { className: "quiet", textContent: "Claude 連住咗，但未等單。去佢個 terminal 講「開工」。" }));
-  const row = el("div", { className: "row" }, inList && !look && o.kind !== "map" && btn("去呢個畫面", () => { $("#list").hidden = true; ui.size = t.size; go(t.flow, t.state); }),
-    o.status === "draft" && btn("交畀 Claude", () => send(o.id), "go"), lost && btn("畀第二個 session 做", () => act({ do: "send", id: o.id, session: null })),
-    (o.status === "draft" || (o.status === "sent" && !o.commits.length)) && btn("刪除", () => act({ do: "delete", id: o.id }, "刪咗")));
+  if (o.status === "sent" && !lost && !data.sessions.length && !inList) n.append(el("p", { className: "quiet", textContent: t("noone") }), cmd(command()));
+  else if (o.status === "sent" && !lost && data.sessions.length && !data.sessions.some((s) => s.waiting) && !data.orders.some((x) => x.status === "working")) n.append(el("p", { className: "quiet", textContent: t("idle", { begin: t("begin") }) }));
+  const row = el("div", { className: "row" }, inList && !look && o.kind !== "map" && btn(t("goto"), () => { $("#list").hidden = true; ui.size = to.size; go(to.flow, to.state); }),
+    o.status === "draft" && btn(t("give"), () => send(o.id), "go"), lost && btn(t("giveother"), () => act({ do: "send", id: o.id, session: null })),
+    (o.status === "draft" || (o.status === "sent" && !o.commits.length)) && btn(t("delete"), () => act({ do: "delete", id: o.id }, t("deleted"))));
   if (row.childNodes.length) n.append(row);
   return n;
 }
-const cmd = (text) => el("div", { className: "cmd" }, el("code", { textContent: text }), btn("複製", () => copy(text)));
+const cmd = (text) => el("div", { className: "cmd" }, el("code", { textContent: text }), btn(t("copy"), () => copy(text)));
 
 /** Leaves cards alone while the owner types in one. */
 const typing = (box) => box.contains(document.activeElement) && document.activeElement.matches("textarea") && document.activeElement.value;
@@ -479,32 +685,34 @@ function drawCards() {
   if (typing($("#cards"))) return;
   const mine = data.orders.filter((o) => o.target.flow === place.flow && o.target.state === place.state), extra = look && data.orders.find((o) => o.id === look.id && !mine.includes(o));
   const all = [...(extra ? [extra] : []), ...mine].sort((a, b) => (OPEN.indexOf(a.status) + 9) % 9 - (OPEN.indexOf(b.status) + 9) % 9 || b.id - a.id);
-  $("#cards").replaceChildren(...(all.length ? [el("h4", { textContent: "呢個畫面嘅單" })] : []), look && btn("← 返去畫框", () => { look = null; draw(); }) || "", ...all.map((o) => card(o, o === extra)));
+  $("#cards").replaceChildren(...(all.length ? [el("h4", { textContent: t("orders") })] : []), look && btn(t("backdraw"), () => { look = null; draw(); }) || "", ...all.map((o) => card(o, o === extra)));
 }
 
 function who() {
   const { sessions } = data, waiting = sessions.filter((s) => s.waiting), box = el("div", { id: "who" });
   if (!live(ui.session)) ui.session = null;
-  if (!sessions.length) box.append(el("b", { className: "dot", textContent: "未有 Claude 連住" }), el("p", { className: "quiet", textContent: "喺 terminal 貼呢句，之後留喺呢版就得：" }), cmd(command()));
+  if (!sessions.length) box.append(el("b", { className: "dot", textContent: t("noai") }), el("p", { className: "quiet", textContent: t("noaip") }), cmd(command()));
   for (const s of sessions) {
     const busy = data.orders.find((o) => o.status === "working" && o.session === s.id);
-    box.append(el("b", { className: "dot" + (s.waiting || busy ? " on" : ""), textContent: `Claude ${s.id.slice(0, 8)} · ${busy ? `做緊 #${busy.id}` : s.waiting ? "等緊單" : "連住，但未等單：同佢講「開工」"}` }));
-    if (s.resumable) box.append(el("div", { className: "cmd" }, el("code", { textContent: s.id }), btn("複製 ID", () => copy(s.id))));
+    box.append(el("b", { className: "dot" + (s.waiting || busy ? " on" : ""), textContent: `${s.client || "Claude"}${s.resumable ? ` ${s.id.slice(0, 8)}` : ""} · ${busy ? t("doing", { id: busy.id }) : s.waiting ? t("waiting") : t("notwaiting")}` }));
+    if (!busy && !s.waiting) box.append(el("p", { className: "quiet", textContent: t("sayit", { begin: t("begin") }) }));
+    if (s.resumable) box.append(el("div", { className: "cmd" }, el("code", { textContent: s.id }), btn(t("copyid"), () => copy(s.id))));
   }
-  if (sessions.length > 1) box.append(el("label", {}, "新單交畀 ", el("select", { onchange: (e) => { ui.session = e.target.value || null; } }, el("option", { value: "", textContent: "邊個得閒就邊個" }), ...sessions.map((s) => el("option", { value: s.id, textContent: s.id.slice(0, 8), selected: s.id === ui.session })))));
+  if (sessions.length > 1) box.append(el("label", {}, `${t("newgo")} `, el("select", { onchange: (e) => { ui.session = e.target.value || null; } }, el("option", { value: "", textContent: t("anyone") }), ...sessions.map((s) => el("option", { value: s.id, textContent: s.id.slice(0, 8), selected: s.id === ui.session })))));
   return box;
 }
 
 function drawList() {
   if (typing($("#list"))) return;
   const drafts = data.orders.filter((o) => o.status === "draft"), past = data.orders.filter((o) => !OPEN.includes(o.status)).reverse(), was = $("#list").scrollTop, more = $("#list details.past")?.open;
-  $("#list").replaceChildren(el("div", { className: "row" }, el("h2", { textContent: "修改清單", style: "margin:0 auto 0 0" }), btn("關閉", () => { $("#list").hidden = true; })), who(),
-    ...OPEN.flatMap((s) => { const some = data.orders.filter((o) => o.status === s); return some.length ? [el("h3", { textContent: `${WORDS[s]} ${some.length}` }), s === "draft" && some.length > 1 && btn(`全部交畀 Claude（${some.length}）`, async () => { for (const o of drafts) await send(o.id); }, "go"), ...some.map((o) => card(o, true))].filter(Boolean) : []; }),
-    opened().length ? "" : el("p", { className: "quiet", textContent: "未有單。揀個畫面，拖個框，寫想點改。", style: "margin-top:20px" }),
-    past.length ? el("details", { className: "past", open: !!more, style: "margin-top:22px" }, el("summary", { textContent: `做完 ${past.length}` }), ...past.map((o) => card(o, true))) : "");
+  $("#list").replaceChildren(el("div", { className: "row" }, el("h2", { textContent: t("changes"), style: "margin:0 auto 0 0" }), btn(t("close"), () => { $("#list").hidden = true; })), who(),
+    ...OPEN.flatMap((s) => { const some = data.orders.filter((o) => o.status === s); return some.length ? [el("h3", {}, sign(s), `${stand(s)} ${some.length}`), s === "draft" && some.length > 1 && btn(t("sendall", { n: some.length }), async () => { for (const o of drafts) await send(o.id); }, "go"), ...some.map((o) => card(o, true))].filter(Boolean) : []; }),
+    opened().length ? "" : el("p", { className: "quiet", textContent: t("noorders"), style: "margin-top:20px" }),
+    past.length ? el("details", { className: "past", open: !!more, style: "margin-top:22px" }, el("summary", { textContent: t("done", { n: past.length }) }), ...past.map((o) => card(o, true))) : "");
   $("#list").scrollTop = was;
 }
 
+$("#lang").onchange = (ev) => { save("lang", lang = ev.target.value); draw(); };
 for (const b of document.querySelectorAll("#tools button")) b.onpointerdown = (ev) => ev.preventDefault();
 $("#select").onclick = () => setTool("select"); $("#hand").onclick = () => setTool("hand"); setTool(tool);
 $("#in").onclick = () => zoomTo(zoomNow() * 1.25); $("#out").onclick = () => zoomTo(zoomNow() / 1.25); $("#percent").onclick = () => zoomTo(1); $("#fit").onclick = () => zoomTo(null);
@@ -520,27 +728,35 @@ stage.addEventListener("pointerdown", (ev) => {
 }, true);
 const letGo = () => { if (space) { space = false; setTool(tool); } };
 addEventListener("keyup", (ev) => { if (ev.code === "Space") letGo(); }); addEventListener("blur", letGo);
-$("#back").onclick = up;
+$("#brand").onclick = () => go("");
+$("#prev").onclick = () => walk(-1); $("#next").onclick = () => walk(1);
+$("#burger").onclick = () => { document.body.classList.add("navopen"); $("#find").focus(); }; $("#shade").onclick = () => document.body.classList.remove("navopen");
+$("#status").onclick = () => { document.body.classList.remove("navopen"); $("#list").hidden = false; drawList(); };
 history.scrollRestoration = "manual";
-addEventListener("scroll", () => { if (data && !place) scrolls[wall ?? ""] = scrollY; });
-$("#flow").onchange = (ev) => { const f = flowOf(ev.target.value); go(f.id, place || f.states.length === 1 ? f.states[0].id : ""); };
-$("#map").onclick = () => { $("#mapask").returnValue = ""; $("#mapask").showModal(); };
+$("#page").addEventListener("scroll", () => { if (data && !place) scrolls[wall ?? ""] = $("#page").scrollTop; });
 $("#mapask").onclose = async () => {
   if ($("#mapask").returnValue !== "go") return;
-  if (await askMap($("#mapwish").value)) { $("#mapwish").value = ""; $("#list").hidden = false; drawList(); }
+  if (await askMap($("#mapwish").value, $("#mapask [value=tidy]").checked)) { $("#mapwish").value = ""; $("#list").hidden = false; drawList(); }
 };
 $("#openlist").onclick = () => { $("#list").hidden = !$("#list").hidden; if (!$("#list").hidden) drawList(); };
 $("#ask").oninput = (ev) => { form().text = ev.target.value; keep(); drawBoxed(); };
 $("#ask").onkeydown = (ev) => { if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) submit(true); };
 $("#now").onclick = () => submit(true); $("#later").onclick = () => submit(false);
 $("#unbox").onclick = () => { form().area = null; keep(); draw(); };
-$("#find").oninput = (ev) => { ui.find = ev.target.value; draw(); };
+$("#find").oninput = (ev) => { ui.find = ev.target.value; if (data) drawTree(); };
+$("#find").onkeydown = (ev) => {
+  const first = $("#tree .name"); if (ev.isComposing || !first) return;
+  if (ev.key === "ArrowDown") { ev.preventDefault(); first.focus(); } else if (ev.key === "Enter" && ui.find.trim()) first.click();
+  else if (ev.key === "Escape") { if (ui.find) { ev.preventDefault(); ev.target.value = ui.find = ""; drawTree(); } else { ev.target.blur(); document.body.classList.remove("navopen"); } }
+};
 $("#zoom").value = ui.zoom;
 $("#zoom").oninput = (ev) => { save("zoom", ui.zoom = Number(ev.target.value)); document.documentElement.style.setProperty("--w", ui.zoom + "px"); };
 addEventListener("hashchange", fromHash);
-addEventListener("resize", () => document.documentElement.style.setProperty("--head", $("body > header").offsetHeight + "px"));
 new ResizeObserver(setZoom).observe(stage);
 addEventListener("keydown", (ev) => {
+  if ((ev.metaKey || ev.ctrlKey) && ev.code === "KeyK") { ev.preventDefault(); if (document.body.classList.contains("one")) document.body.classList.add("navopen"); $("#find").focus(); return $("#find").select(); }
+  if ($("#mapask").open) return;
+  if (ev.key === "Escape" && document.body.classList.contains("navopen")) return document.body.classList.remove("navopen");
   if (ev.target.matches("textarea, input, select") || !(place || wall)) return;
   if (place && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
     // By the place of the key, so that it also works while a Chinese keyboard is on.
@@ -550,18 +766,18 @@ addEventListener("keydown", (ev) => {
   }
   if (ev.key === "Escape") return $("#list").hidden ? up() : void ($("#list").hidden = true);
   const step = { ArrowRight: 1, ArrowLeft: -1 }[ev.key]; if (!step || !place) return;
-  const all = flowOf(place.flow).states, next = all[all.findIndex((s) => s.id === place.state) + step];
-  if (next) { ev.preventDefault(); look = null; go(place.flow, next.id); }
+  ev.preventDefault(); walk(step);
 });
 
 async function load() {
   try {
+    words ??= await fetch("/words.json").then((r) => r.json());
     const r = await fetch("/api/board"), text = await r.text();
     if (!r.ok) throw new Error(text);
     // The time a session was last seen changes every second; the page need not.
     const same = text.replace(/"seen":\d+/g, "");
     if (same !== seen) { const first = !data; seen = same; data = JSON.parse(text); if (first) fromHash(); else draw(); }
-  } catch (e) { seen = ""; $("#about").textContent = e instanceof TypeError ? "塊板停咗。開返 Claude，或者行 showmei serve。" : e.message; }
+  } catch (e) { seen = ""; if (words) { $("#toast").textContent = e instanceof TypeError ? t("stopped", { cmd: "dimroom serve" }) : e.message; clearTimeout(say.t); say.t = setTimeout(() => ($("#toast").textContent = ""), 5000); } }
 }
 load(); setInterval(load, 1500);
 </script>

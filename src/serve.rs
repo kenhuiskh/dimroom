@@ -14,6 +14,11 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// Everything the board says, in each of its languages.
+const WORDS: &str = include_str!("../board/words.json");
+
+const MANIFEST: &str = r##"{ "name": "dimroom", "short_name": "dimroom", "start_url": "/", "display": "standalone", "background_color": "#1c1c1c", "theme_color": "#272727", "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png" }, { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }] }"##;
+
 type Root = Arc<PathBuf>;
 
 /// Only answers to this computer's own names, so a web page elsewhere cannot read the board through a borrowed address.
@@ -48,12 +53,13 @@ fn public(p: &Project) -> serde_json::Value {
 #[serde(tag = "do", rename_all = "lowercase")]
 enum Act {
     Add { target: Target, text: String, picture: Option<String> },
-    Map { text: String, session: Option<String> },
+    Map { text: String, session: Option<String>, #[serde(default)] tidy: bool, language: Option<String> },
     Edit { id: u32, text: String },
     Send { id: u32, session: Option<String> },
     Accept { id: u32 },
     Redo { id: u32, text: String },
-    Undo { id: u32 },
+    /// `text` is how the board says it, in the owner's language.
+    Undo { id: u32, text: Option<String> },
     Delete { id: u32 },
 }
 
@@ -66,12 +72,12 @@ async fn act(State(root): State<Root>, Json(act): Json<Act>) -> Response {
                 let bytes = picture.map(|p| base64::engine::general_purpose::STANDARD.decode(p)).transpose()?;
                 return Ok(Some(desk.add(target, &text, bytes.as_deref())?));
             }
-            Act::Map { text, session } => return Ok(Some(desk.map(&text, session)?)),
+            Act::Map { text, session, tidy, language } => return Ok(Some(desk.map(&text, session, tidy, language)?)),
             Act::Edit { id, text } => desk.edit(id, &text)?,
             Act::Send { id, session } => desk.send(id, session)?,
             Act::Accept { id } => desk.accept(id)?,
             Act::Redo { id, text } => desk.redo(id, &text)?,
-            Act::Undo { id } => desk.undo(id)?,
+            Act::Undo { id, text } => desk.undo(id, text.as_deref())?,
             Act::Delete { id } => desk.delete(id)?,
         }
         Ok(None)
@@ -145,6 +151,11 @@ async fn whose(mut stream: tokio::net::TcpStream, port: u16) -> std::io::Result<
 pub fn router(root: PathBuf) -> Router {
     Router::new()
         .route("/", get(|| async { Html(include_str!("../board/index.html")) }))
+        .route("/words.json", get(|| async { ([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")], WORDS) }))
+        // With these a browser can install the board as an app, with a window and a Dock icon of its own.
+        .route("/manifest.json", get(|| async { ([(header::CONTENT_TYPE, "application/manifest+json")], MANIFEST) }))
+        .route("/icon.svg", get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml")], include_str!("../assets/app-icon.svg")) }))
+        .route("/icon.png", get(|| async { ([(header::CONTENT_TYPE, "image/png")], include_bytes!("../assets/app-icon.png").as_slice()) }))
         .route("/api/board", get(board))
         .route("/api/root", get(|State(root): State<Root>| async move { root.display().to_string() }))
         .route("/api/orders", post(act).layer(DefaultBodyLimit::max(32 << 20)))
@@ -172,4 +183,35 @@ pub async fn run(project: &Project, port: u16) -> Result<()> {
     println!("{} is on the board at http://localhost:{port}  (Ctrl+C stops it)", project.config.name);
     axum::serve(listener, router(project.root.clone())).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    /// A language that lacks a sentence, or a number inside one, would only show it to the people who read that language.
+    #[test]
+    fn every_language_says_everything() {
+        let all: BTreeMap<String, BTreeMap<String, String>> = serde_json::from_str(super::WORDS).unwrap();
+        assert_eq!(all.keys().collect::<Vec<_>>(), ["en", "yue", "zh"]);
+        let blanks = |s: &str| s.split('{').skip(1).filter_map(|p| Some(p.split_once('}')?.0.to_string())).collect::<BTreeSet<_>>();
+        for (language, words) in &all {
+            assert_eq!(words.keys().collect::<Vec<_>>(), all["en"].keys().collect::<Vec<_>>(), "{language}");
+            for (key, text) in words {
+                assert!(!text.trim().is_empty() && blanks(text) == blanks(&all["en"][key]), "{language} {key}: {text}");
+            }
+        }
+        // Every sentence the page asks for is there.
+        let page = include_str!("../board/index.html");
+        for start in ["t(\"", "data-t=\"", "data-label=\"", "data-title=\"", "data-hint=\""] {
+            for (at, _) in page.match_indices(start) {
+                let before = page[..at].chars().last().unwrap_or(' ');
+                if start == "t(\"" && (before.is_alphanumeric() || before == '.' || before == '_') {
+                    continue;
+                }
+                let key = page[at + start.len()..].split('"').next().unwrap();
+                assert!(key.ends_with('.') || all["en"].contains_key(key), "the page asks for \"{key}\"");
+            }
+        }
+    }
 }

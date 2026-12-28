@@ -1,4 +1,4 @@
-//! Installs and starts the web worker. Its files are part of this program; its packages go in `~/.showmei/worker`.
+//! Installs and starts the web worker. Its files are part of this program; its packages go in `~/.dimroom/worker`.
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -40,7 +40,7 @@ pub async fn install() -> Result<PathBuf> {
         std::fs::write(dir.join(name), text)?;
     }
     if !(lock_same && dir.join("node_modules/playwright").is_dir()) {
-        // On standard error: under `showmei mcp`, standard output belongs to the protocol.
+        // On standard error: under `dimroom mcp`, standard output belongs to the protocol.
         eprintln!("Installing the web worker in {}", dir.display());
         let status = tool("npm").args(["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"]).current_dir(&dir).stdout(Stdio::null()).status().await;
         ensure!(status.context("npm did not start")?.success(), "npm could not install the web worker");
@@ -66,7 +66,7 @@ pub async fn setup() -> Result<()> {
     }
     match found {
         Browser { ok: true, version: chromium, browsers, .. } => println!("Ready: Node {version}, Chromium {} in {}", chromium.unwrap_or_default(), browsers.unwrap_or_default()),
-        Browser { .. } if cfg!(target_os = "linux") => bail!("Chromium is here but does not start. This Linux probably lacks libraries it needs. Install them once (it asks for your password), then run showmei again:\n  cd {} && {}npx playwright install-deps chromium-headless-shell", dir.display(), crate::node::path_hint()),
+        Browser { .. } if cfg!(target_os = "linux") => bail!("Chromium is here but does not start. This Linux probably lacks libraries it needs. Install them once (it asks for your password), then run dimroom again:\n  cd {} && {}npx playwright install-deps chromium-headless-shell", dir.display(), crate::node::path_hint()),
         Browser { error, .. } => bail!("Chromium does not start: {}", error.unwrap_or_default()),
     }
     Ok(())

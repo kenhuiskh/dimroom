@@ -1,4 +1,4 @@
-//! A project: the `.showmei/` folder beside an app. It says how to reach each screen; it never holds pictures.
+//! A project: the `.dimroom/` folder beside an app. It says how to reach each screen; it never holds pictures.
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -76,6 +76,9 @@ pub struct State {
     /// What kind of screen this is. The board can show every screen with the same layout together.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<String>,
+    /// The part of the journey this screen belongs to. Neighbours with the same words are shown together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chapter: Option<String>,
     /// The state these steps start from. Without it, they start from the opened route.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
@@ -99,6 +102,12 @@ pub struct Flow {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// One sentence for the owner: what a user gets done here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// The state whose picture stands for the flow. The first one when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
     pub route: String,
     /// A selector that appears when the opened route is ready to use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -118,7 +127,7 @@ pub struct Flow {
 pub const MANY_KINDS: usize = 14;
 
 pub struct Project {
-    /// The app's folder, which holds `.showmei/`. Session commands run here.
+    /// The app's folder, which holds `.dimroom/`. Session commands run here.
     pub root: PathBuf,
     pub config: Config,
     pub flows: Vec<Flow>,
@@ -144,15 +153,18 @@ impl Project {
     /// Opens the project in `start` or the nearest folder above it.
     pub fn find(start: &Path) -> Result<Self> {
         let start = std::path::absolute(start)?;
-        match start.ancestors().find(|d| d.join(".showmei/showmei.json").is_file()) {
+        for dir in start.ancestors() {
+            from_old_name(dir)?;
+        }
+        match start.ancestors().find(|d| d.join(".dimroom/dimroom.json").is_file()) {
             Some(root) => Self::open(root),
-            None => bail!("no .showmei/showmei.json in {} or above it. Run \"showmei\" in your app's folder", start.display()),
+            None => bail!("no .dimroom/dimroom.json in {} or above it. Run \"dimroom\" in your app's folder", start.display()),
         }
     }
 
     pub fn open(root: &Path) -> Result<Self> {
-        let dir = root.join(".showmei");
-        let config: Config = read(&dir.join("showmei.json"))?;
+        let dir = root.join(".dimroom");
+        let config: Config = read(&dir.join("dimroom.json"))?;
         let flows = flows(&dir.join("flows"))?;
         let project = Self { root: root.to_path_buf(), config, flows };
         project.check()?;
@@ -173,20 +185,20 @@ impl Project {
     }
 
     pub fn flows_dir(&self) -> PathBuf {
-        self.root.join(".showmei/flows")
+        self.root.join(".dimroom/flows")
     }
 
     fn check(&self) -> Result<()> {
         let c = &self.config;
         ensure!(c.base_url.starts_with("http://") || c.base_url.starts_with("https://"), "baseUrl must start with http:// or https://");
-        ensure!(!c.sizes.is_empty() && !c.variants.is_empty(), "showmei.json needs at least one size and one variant");
+        ensure!(!c.sizes.is_empty() && !c.variants.is_empty(), "dimroom.json needs at least one size and one variant");
         unique("size", c.sizes.iter().map(|s| s.id.as_str()))?;
         unique("variant", c.variants.iter().map(|v| v.id.as_str()))?;
         unique("flow", self.flows.iter().map(|f| f.id.as_str()))?;
         for f in &self.flows {
             let known = |ids: &Option<Vec<String>>, all: Vec<&str>, what: &str| -> Result<()> {
                 for id in ids.iter().flatten() {
-                    ensure!(all.contains(&id.as_str()), "flow \"{}\" names the {what} \"{id}\", which showmei.json does not have", f.id);
+                    ensure!(all.contains(&id.as_str()), "flow \"{}\" names the {what} \"{id}\", which dimroom.json does not have", f.id);
                 }
                 Ok(())
             };
@@ -194,6 +206,9 @@ impl Project {
             known(&f.variants, c.variants.iter().map(|v| v.id.as_str()).collect(), "variant")?;
             ensure!(f.route.starts_with('/'), "flow \"{}\": route must start with /", f.id);
             unique("state", f.states.iter().map(|s| s.id.as_str())).with_context(|| format!("flow \"{}\"", f.id))?;
+            if let Some(cover) = &f.cover {
+                ensure!(f.states.iter().any(|s| s.id == *cover), "flow \"{}\": cover names \"{cover}\", which is not one of its states", f.id);
+            }
             // `from` must name an earlier state, which also rules out circles.
             let mut earlier = HashSet::new();
             for s in &f.states {
@@ -227,6 +242,18 @@ impl Project {
     }
 }
 
+/// Gives the folder of a project from before the new name its new names. The file goes first: without it the folder is not a project.
+fn from_old_name(dir: &Path) -> Result<()> {
+    let (old, new) = (dir.join(".showmei"), dir.join(".dimroom"));
+    if new.exists() || !old.join("showmei.json").is_file() && !old.join("dimroom.json").is_file() {
+        return Ok(());
+    }
+    if old.join("showmei.json").is_file() {
+        std::fs::rename(old.join("showmei.json"), old.join("dimroom.json"))?;
+    }
+    crate::home::moved(&old, &new)
+}
+
 /// The flows in a folder, in the order of their file names.
 pub fn flows(dir: &Path) -> Result<Vec<Flow>> {
     let mut files: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
@@ -240,7 +267,7 @@ fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
 }
 
 pub fn init(root: &Path) -> Result<PathBuf> {
-    let dir = std::path::absolute(root)?.join(".showmei");
+    let dir = std::path::absolute(root)?.join(".dimroom");
     ensure!(!dir.exists(), "{} already exists", dir.display());
     std::fs::create_dir_all(dir.join("flows"))?;
     let name = dir.parent().and_then(|p| p.file_name()).map_or("app".into(), |n| n.to_string_lossy().into_owned());
@@ -257,6 +284,6 @@ pub fn init(root: &Path) -> Result<PathBuf> {
         step_timeout_ms: step_timeout(),
         walker: None,
     };
-    std::fs::write(dir.join("showmei.json"), serde_json::to_string_pretty(&config)? + "\n")?;
+    std::fs::write(dir.join("dimroom.json"), serde_json::to_string_pretty(&config)? + "\n")?;
     Ok(dir)
 }
