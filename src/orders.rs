@@ -2,6 +2,7 @@
 //! so they live apart from captures. The board and every Claude session change them through one locked file.
 use crate::project::Project;
 use crate::store::{self, Manifest};
+use crate::usage::{self, Tokens};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -102,6 +103,14 @@ pub struct Order {
     pub broken: Vec<String>,
     #[serde(default)]
     pub moves: Moves,
+    /// When a session took this round.
+    #[serde(default)]
+    pub taken: u64,
+    /// Seconds of work and tokens, over all rounds.
+    #[serde(default)]
+    pub took: u64,
+    #[serde(default)]
+    pub tokens: Vec<Tokens>,
 }
 
 /// What a second look at the screens found.
@@ -116,7 +125,7 @@ pub struct Check {
 impl Order {
     fn new(id: u32, target: Target, text: &str) -> Self {
         let notes = vec![Note { who: "you".into(), text: text.into(), at: now() }];
-        Self { id, kind: Kind::Screen, target, status: Status::Draft, session: None, notes, undo: false, commits: vec![], checked: None, changes: vec![], broken: vec![], moves: Moves::default() }
+        Self { id, kind: Kind::Screen, target, status: Status::Draft, session: None, notes, undo: false, commits: vec![], checked: None, changes: vec![], broken: vec![], moves: Moves::default(), taken: 0, took: 0, tokens: vec![] }
     }
 }
 
@@ -310,6 +319,9 @@ impl Desk {
         self.change(|book| {
             let Some(at) = pick(&book.orders) else { return Ok(None) };
             let order = &mut book.orders[at];
+            if order.status == Status::Sent {
+                order.taken = now();
+            }
             (order.status, order.session) = (Status::Working, Some(session.into()));
             if order.kind == Kind::Map {
                 self.keep_map(order.id)?;
@@ -389,9 +401,16 @@ impl Desk {
     }
 
     pub fn finish(&self, id: u32, session: &str, note: &str, commits: Vec<String>, check: Check) -> Result<()> {
+        // Before the lock: a long session has a long record.
+        let taken = self.list()?.iter().find(|o| o.id == id).map_or(0, |o| o.taken);
+        let tokens = if taken > 0 { usage::between(session, taken, now()) } else { vec![] };
         self.on(id, &[Status::Working], |o| {
             ensure!(o.session.as_deref() == Some(session), "order {id} belongs to another session");
             o.notes.push(Note { who: "ai".into(), text: note.trim().into(), at: now() });
+            if o.taken > 0 {
+                o.took += now().saturating_sub(o.taken);
+                usage::add(&mut o.tokens, tokens);
+            }
             let had = o.commits.len();
             for c in commits {
                 if !o.commits.contains(&c) {

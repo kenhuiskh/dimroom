@@ -351,6 +351,14 @@ function show(o, key = keyOf(o.target.flow, o.target.state, o.target.variant, o.
   if (place?.flow === flow && place?.state === state) draw(); else go(flow, state);
 }
 
+/** What an order cost. Only what is read for the first time counts here: reading again from the cache is far cheaper, so it is in the hint. */
+function cost(o) {
+  if (!o.took) return null;
+  const many = (n) => (n >= 10000 ? `${(n / 10000).toFixed(1).replace(/\.0$/, "")} 萬` : n.toLocaleString()), sum = (k) => o.tokens.reduce((n, t) => n + t[k], 0), model = (m) => m.replace(/^claude-/, "");
+  const parts = [o.took < 90 ? `${o.took} 秒` : `${Math.round(o.took / 60)} 分鐘`, ...(o.tokens.length ? [`讀 ${many(sum("read"))}、寫 ${many(sum("written"))} token`, o.tokens.map((t) => model(t.model)).join("、")] : [])];
+  return el("p", { className: "quiet cost", textContent: parts.join(" · "), title: o.tokens.map((t) => `${model(t.model)}：新讀 ${many(t.read)}，重讀 ${many(t.again)}（平好多），寫 ${many(t.written)}`).join("\n") });
+}
+
 /** What a map order added and took off, by flow. */
 function came(o) {
   const by = (list) => [...list.reduce((m, k) => { const [f, s] = k.split("/"); return m.set(f, [...(m.get(f) ?? []), s]); }, new Map())], { added, removed } = o.moves, name = (f) => flowOf(f)?.name ?? f;
@@ -380,6 +388,7 @@ function card(o, inList) {
     n.append(el("div", { className: "row" }, btn("收貨", () => { look = null; act({ do: "accept", id: o.id }, "收咗貨"); }, "go"), (o.kind === "map" || o.commits.length > 0 && !o.undo) && btn("還原", () => { look = null; act({ do: "undo", id: o.id }, o.kind === "map" ? "用返舊地圖" : "叫咗 Claude 還原"); })), again,
       el("div", { className: "row" }, btn("再改", async () => { if (!again.value.trim()) return again.focus(); if (await act({ do: "redo", id: o.id, text: again.value }, "交返畀同一個 Claude")) { delete replies[o.id]; look = null; draw(); } })));
   }
+  if (cost(o)) n.append(cost(o));
   if (lost) n.append(el("p", { className: "quiet", textContent: "呢張單跟開嘅 Claude session 閂咗。開返佢：" }), cmd(command(` --resume ${o.session}`)));
   // The list already says this once at its top.
   if (o.status === "sent" && !lost && !data.sessions.length && !inList) n.append(el("p", { className: "quiet", textContent: "未有 Claude 連住，所以未有人接。開個新 terminal，貼呢句：" }), cmd(command()));

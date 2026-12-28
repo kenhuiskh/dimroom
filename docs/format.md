@@ -11,6 +11,7 @@
 | `hide` | Selectors of things that are not part of the app, such as a development badge |
 | `block` | Addresses the app must not reach during a capture, as Playwright patterns such as `**/api/save*`. Use it to keep a capture from saving anything |
 | `stepTimeoutMs` | How long a step may wait. 10000 when left out |
+| `walker` | The model of the subagent that walks through the app for 更新地圖. Left out, the AI picks one cheaper than its own; `same` lets the session do it itself |
 
 `session` is a shell command that signs in a **test** account. It runs in the app's folder with `SHOWMEI_BASE_URL` set, once per capture, and prints one item per line: `name=value` for a cookie, or `localStorage:name=value`. showmei never stores or prints the values.
 

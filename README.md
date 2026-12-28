@@ -43,6 +43,8 @@ Stay on the board:
 
 The board shows the journeys in `.showmei/flows`. When the app has new pages, press 更新地圖. Claude walks through the app in a real browser, adds what is new, repairs what is not reached, and takes off what is gone. You see what came and went, and 還原 puts the old map back.
 
+Your Claude plans the work and gives the walking to a subagent with a cheaper model, which it picks itself. To choose the model, set `walker` in `.showmei/showmei.json`.
+
 Claude finds each way once and showmei replays it. So a capture is quick, uses no tokens, and takes the same way every time.
 
 ## When something does not work
@@ -65,6 +67,8 @@ Claude finds each way once and showmei replays it. So a capture is quick, uses n
 ```json
 { "mcpServers": { "showmei": { "command": "showmei", "args": ["mcp"], "timeout": 100000000 } } }
 ```
+
+**What an order costs.** Each finished order shows how long it took and how many tokens it used, subagents included. The numbers come from the records Claude Code keeps on this computer, and are only counts. They are not the share of your plan: for that, type `/usage` in Claude Code.
 
 **Captures.** `showmei capture` takes all pictures again, and `showmei serve` shows the board without Claude. `showmei capture --flow <id>` captures one flow and keeps the other pictures. How to describe your screens: [docs/format.md](docs/format.md). A small example is in `examples/hello`.
 

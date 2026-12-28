@@ -50,6 +50,10 @@ pub struct Config {
     /// How long a step may wait for its element.
     #[serde(default = "step_timeout")]
     pub step_timeout_ms: u32,
+    /// The model of the helper that walks through the app for a new map. Left out, the AI picks a cheaper one than its own.
+    /// `same` means no helper.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub walker: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -243,6 +247,7 @@ pub fn init(root: &Path) -> Result<PathBuf> {
         hide: vec![],
         block: vec![],
         step_timeout_ms: step_timeout(),
+        walker: None,
     };
     std::fs::write(dir.join("showmei.json"), serde_json::to_string_pretty(&config)? + "\n")?;
     let home = Flow {

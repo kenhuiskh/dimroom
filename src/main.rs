@@ -7,6 +7,7 @@ mod project;
 mod serve;
 mod start;
 mod store;
+mod usage;
 mod worker;
 
 use anyhow::Result;

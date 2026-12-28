@@ -270,13 +270,27 @@ fn first_time(project: &Project, board: &str) -> Result<String> {
     Ok(format!("NO PICTURES YET\nThe board of this app is empty, so there are no orders. Make the first pictures. Tell the owner in one line, in their language, what you are doing.\n\
   1. Find out how this app is started and at which address. Start it if it is not running, and set baseUrl in {root}/.showmei/showmei.json. Keep \"name\" as it is.\n\
   2. If screens need a sign-in, set \"session\" with a test account the project already has. Never use a real account, and never write a password into .showmei. If there is no test account, ask the owner here.\n\
-  3. If only the starter flow is there, add the three to five most important journeys, and the main pages:\n{FIND_THE_WAY}     Delete the starter flow if another one shows the same page.\n\
+  3. If only the starter flow is there, add the three to five most important journeys, and the main pages:\n{walker}{FIND_THE_WAY}     Delete the starter flow if another one shows the same page.\n\
   4. If flows are already there, keep them and run: \"{exe}\" --project \"{root}\" capture\n     Repair what fails.\n\
   5. Tell the owner the board is ready at {board} and which journeys are not on it yet. Then call next_order again.\n\
-Do not change the app itself, and do not commit.\n\nHOW FLOWS ARE WRITTEN\n\n{format}", root = project.root.display(), exe = exe.display(), format = include_str!("../docs/format.md")))
+Do not change the app itself, and do not commit.\n\nHOW FLOWS ARE WRITTEN\n\n{format}", walker = walker(project), root = project.root.display(), exe = exe.display(), format = include_str!("../docs/format.md")))
 }
 
-const FIND_THE_WAY: &str = "  Use the explore tool for every flow you add or repair. It opens the app, shows what each step leads to, and saves only steps that worked. Never write steps from the code alone.\n\
+/// Walking is long and simple work, so a cheaper model does it, away from this session's own memory.
+fn walker(project: &Project) -> String {
+    let model = match project.config.walker.as_deref() {
+        Some("same") => return String::new(),
+        Some(model) => format!("the model \"{model}\""),
+        // Not a name: each AI tool has its own models, and they change.
+        None => "a cheaper model than your own: of those your tool offers for subagents, the next smaller one that can use tools and see pictures. If you cannot tell, take the tool's own choice for simple work".into(),
+    };
+    format!("  The owner asks you to give the walking to subagents, to save tokens. You plan, they walk. Use {model}.\n\
+  Start one subagent for each long journey, and one for all the short pages together. Run them one after another, never at the same time: there is one browser window.\n\
+  Tell each one the route, what to reach, the flow id, name and group, and the explore rules below. Ask for a report of a few lines: what it saved, and what it could not reach. Do not repeat its walk.\n\
+  If you cannot start subagents, do the walking yourself.\n")
+}
+
+const FIND_THE_WAY: &str = "  Use the explore tool for every flow you add or repair: its first call is explore with do \"open\". It opens the app, shows what each step leads to, and saves only steps that worked. Never write steps from the code alone.\n\
   A flow is one journey, in the order a user meets its screens. Keep every screen that looks different: each step, dialog, wrong answer, empty and finished state.\n\
   The same flow plays in every size and language, so choose selectors that do not contain words.\n\
   Avoid steps that pay, send messages or delete things. Use \"block\" in showmei.json for addresses a capture must not reach.\n\
@@ -296,9 +310,9 @@ fn map_brief(project: &Project, order: &Order) -> String {
     s + &format!("\nWHAT TO DO\n\
   1. Find out what the app has now: its pages, and its journeys. Read the routes and the data they show.\n\
   2. Compare that with the map. Add what is missing, repair what is not reached, and delete the file of a flow whose page is gone.\n\
-  3. If the app has many items of one kind, such as lessons or products, and the owner did not ask for all of them, add only the ones that look or work differently. Say in your note which you left out.\n\nRULES\n{FIND_THE_WAY}  \
+  3. If the app has many items of one kind, such as lessons or products, and the owner did not ask for all of them, add only the ones that look or work differently. Say in your note which you left out.\n\nWHO WALKS\n{}\nRULES\n{FIND_THE_WAY}  \
   Change only files in {}/.showmei. Do not change the app, and do not commit.\n  The app must be running at {}; start it if it is not.\n  \
-  Then call finish_order with a short note: what you added, repaired and took off. If you need a decision first, call it with your question.", project.root.display(), project.config.base_url)
+  Then call finish_order with a short note: what you added, repaired and took off. If you need a decision first, call it with your question.", walker(project), project.root.display(), project.config.base_url)
 }
 
 fn brief(project: &Project, order: &Order, desk: &Desk) -> String {

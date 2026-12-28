@@ -18,7 +18,7 @@ struct Session {
 
 impl Session {
     fn open(root: &Path, home: &Path, port: u16, id: &str) -> Self {
-        let mut child = Command::new(BIN).args(["mcp", "--port", &port.to_string()]).current_dir(root).env_remove("CLAUDE_PROJECT_DIR").env("CLAUDE_CODE_SESSION_ID", id).env("SHOWMEI_HOME", home).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut child = Command::new(BIN).args(["mcp", "--port", &port.to_string()]).current_dir(root).env_remove("CLAUDE_PROJECT_DIR").env("CLAUDE_CODE_SESSION_ID", id).env("CLAUDE_CONFIG_DIR", home.join("claude")).env("SHOWMEI_HOME", home).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let (tx, lines) = channel();
         let out = BufReader::new(child.stdout.take().unwrap());
         // A line that is not JSON would break a real client, so it breaks this one.
@@ -47,7 +47,8 @@ impl Session {
 }
 
 fn http(port: u16, method: &str, path: &str, extra: &str, body: &str) -> (u16, String) {
-    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    // The board moves to another session when the one that shows it ends, which takes a moment.
+    let mut s = (0..80).find_map(|_| TcpStream::connect(("127.0.0.1", port)).ok().or_else(|| { std::thread::sleep(Duration::from_millis(100)); None })).expect("a board");
     write!(s, "{method} {path} HTTP/1.1\r\nHost: localhost:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n{body}", body.len()).unwrap();
     let mut bytes = Vec::new();
     s.read_to_end(&mut bytes).unwrap();
@@ -114,12 +115,19 @@ fn an_order_goes_out_and_comes_back() {
     second.call(1, "finish_order", json!({ "id": 1, "note": "mine" }));
     assert!(second.text(5).contains("another session"));
 
+    // Claude Code's own record of the session, with one answer during the order and one long before it.
+    let record = home.join("claude/projects/app");
+    std::fs::create_dir_all(&record).unwrap();
+    let answer = |id: &str, at: &str| json!({ "timestamp": at, "message": { "id": id, "model": "claude-test", "usage": { "input_tokens": 5, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 7, "output_tokens": 30 } } }).to_string() + "\n";
+    let now = Command::new("date").args(["-u", "+%Y-%m-%dT%H:%M:%S.000Z"]).output().unwrap().stdout;
+    std::fs::write(record.join("first.jsonl"), answer("a", "2020-01-01T00:00:00.000Z") + &answer("b", String::from_utf8(now).unwrap().trim())).unwrap();
     let old = page.lock().unwrap().clone();
     *page.lock().unwrap() = old.replace("<button", r#"<button style="background:blue""#);
     first.call(2, "finish_order", json!({ "id": 1, "note": "Blue now", "commits": ["abc"] }));
     assert!(first.text(60).contains("1 look different"));
     let order = board()["orders"][0].clone();
     assert_eq!((&order["status"], &order["changes"][0]["key"]), (&json!("ready"), &json!("f/home/a/s")));
+    assert_eq!(order["tokens"], json!([{ "model": "claude-test", "read": 1005, "again": 7, "written": 30 }]));
     let area: Vec<f64> = serde_json::from_value(order["changes"][0]["area"].clone()).unwrap();
     assert!(area[2] < 0.3 && area[3] < 0.2, "only the button changed: {area:?}");
     assert_eq!(http(port, "GET", "/before/1/f/home.a.s.webp", "", "").0, 200);
