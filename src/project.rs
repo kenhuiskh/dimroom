@@ -146,15 +146,22 @@ impl Project {
     pub fn open(root: &Path) -> Result<Self> {
         let dir = root.join(".showmei");
         let config: Config = read(&dir.join("showmei.json"))?;
-        let mut files: Vec<_> = match std::fs::read_dir(dir.join("flows")) {
-            Ok(entries) => entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect(),
-            Err(_) => Vec::new(),
-        };
-        files.sort();
-        let flows = files.iter().map(|f| read(f)).collect::<Result<Vec<Flow>>>()?;
+        let flows = flows(&dir.join("flows"))?;
         let project = Self { root: root.to_path_buf(), config, flows };
         project.check()?;
         Ok(project)
+    }
+
+    /// The project as it would be with this flow, new or changed. Fails when the flow is not valid.
+    pub fn with(mut self, flow: Flow) -> Result<Self> {
+        self.flows.retain(|f| f.id != flow.id);
+        self.flows.push(flow);
+        self.check()?;
+        Ok(self)
+    }
+
+    pub fn flows_dir(&self) -> PathBuf {
+        self.root.join(".showmei/flows")
     }
 
     fn check(&self) -> Result<()> {
@@ -206,6 +213,13 @@ impl Project {
         let hash = self.root.to_string_lossy().bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
         format!("{slug}-{:08x}", hash as u32)
     }
+}
+
+/// The flows in a folder, in the order of their file names.
+pub fn flows(dir: &Path) -> Result<Vec<Flow>> {
+    let mut files: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    files.sort();
+    files.iter().map(|f| read(f)).collect()
 }
 
 fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {

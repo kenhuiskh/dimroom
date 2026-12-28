@@ -2,6 +2,7 @@
 // It plays each flow once and photographs every state on the way. The protocol is in docs/format.md.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
 import { chromium } from "playwright";
 
 if (process.argv[2] === "--check") {
@@ -13,13 +14,18 @@ if (process.argv[2] === "--check") {
   process.exit(0);
 }
 
-let input = "";
-for await (const chunk of process.stdin) input += chunk;
-const job = JSON.parse(input);
 const emit = (e) => process.stdout.write(JSON.stringify(e) + "\n");
 const short = (e) => String(e?.message ?? e).replace(/\u001b\[[0-9;]*m/g, "").replace(/\s+/g, " ").slice(0, 300);
 
-try { await fetch(job.baseUrl, { redirect: "manual", signal: AbortSignal.timeout(15_000) }); } catch (e) {
+const exploring = process.argv[2] === "--explore";
+let job;
+if (!exploring) {
+  let input = "";
+  for await (const chunk of process.stdin) input += chunk;
+  job = JSON.parse(input);
+}
+
+if (job) try { await fetch(job.baseUrl, { redirect: "manual", signal: AbortSignal.timeout(15_000) }); } catch (e) {
   emit({ event: "fatal", problem: `${job.baseUrl} does not answer. Start the app first. (${e.cause?.code ?? short(e)})` });
   process.exit(1);
 }
@@ -72,6 +78,94 @@ const things = (tall) => {
   return out;
 };
 
+/** What can be used on the page, each with a selector for a flow. `sure` selectors are the only one of their kind and do not depend on the language. */
+const controls = () => {
+  const out = [], clean = (t) => (t ?? "").replace(/\s+/g, " ").trim().slice(0, 60), quote = (t) => t.replace(/["\\]/g, "\\$&");
+  const named = (e) => e.dataset?.testid ? `[data-testid="${quote(e.dataset.testid)}"]` : /^[A-Za-z][A-Za-z_-]*\d{0,2}$/.test(e.id) ? `#${e.id}` : null;
+  const path = (e) => {
+    const parts = [];
+    for (; e && e !== document.body; e = e.parentElement) {
+      const own = named(e);
+      if (own && document.querySelectorAll(own).length === 1) return [own, ...parts].join(" > ");
+      parts.unshift(`${e.localName}:nth-of-type(${[...e.parentElement.children].filter((x) => x.localName === e.localName).indexOf(e) + 1})`);
+    }
+    return ["body", ...parts].join(" > ");
+  };
+  const use = "a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=option],[role=switch],[onclick]";
+  for (const e of document.querySelectorAll(use + ",[data-testid],h1,h2")) {
+    if (out.length === 120) break;
+    const r = e.getBoundingClientRect();
+    if (r.width < 3 || r.height < 3 || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const inside = r.bottom > 0 && r.top < innerHeight, top = inside && document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2)));
+    if (top && !e.contains(top) && !top.contains(e)) continue;
+    const href = e.getAttribute("href");
+    const good = [named(e), e.name && `${e.localName}[name="${quote(e.name)}"]`, href && href.length < 80 && `a[href="${quote(href)}"]`].filter(Boolean), one = good.find((s) => document.querySelectorAll(s).length === 1);
+    const selector = one ?? (good[0] ? `${good[0]} >> nth=${[...document.querySelectorAll(good[0])].indexOf(e)}` : path(e));
+    out.push({ selector, sure: !!one, use: e.matches(use), kind: e.getAttribute("role") ?? e.localName, text: clean(e.getAttribute("aria-label") || e.innerText || e.getAttribute("placeholder")), disabled: !!e.disabled || e.getAttribute("aria-disabled") === "true", below: r.top >= innerHeight });
+  }
+  return out;
+};
+
+/** A new, empty browser window, signed in as the variant, that hides and blocks what the project says. */
+async function fresh(browser, job, variant, size) {
+  const context = await browser.newContext({
+    viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.scale, reducedMotion: "reduce", bypassCSP: true,
+    ...(variant.localStorage.length ? { storageState: { cookies: [], origins: [{ origin: new URL(job.baseUrl).origin, localStorage: variant.localStorage }] } } : {}),
+  });
+  const { hostname, protocol } = new URL(job.baseUrl);
+  await context.addCookies(variant.cookies.map((c) => ({ ...c, domain: hostname, path: "/", secure: protocol === "https:" || /^__(Host|Secure)-/.test(c.name) })));
+  const css = ["*{caret-color:transparent!important}", ...job.hide.map((s) => `${s}{display:none!important}`)].join("\n");
+  await context.addInitScript((css) => {
+    const add = () => { const s = document.createElement("style"); s.textContent = css; document.head.append(s); };
+    if (document.head) add(); else addEventListener("DOMContentLoaded", add, { once: true });
+  }, css);
+  for (const pattern of job.block) await context.route(pattern, (r) => r.abort());
+  const page = await context.newPage();
+  page.setDefaultTimeout(job.stepTimeoutMs);
+  return { context, page };
+}
+async function visit(page, job, route, ready) {
+  await page.goto(new URL(route, job.baseUrl).href, { waitUntil: "load", timeout: 60_000 });
+  if (ready) await page.waitForSelector(ready, { timeout: 30_000 });
+  else await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => 0);
+}
+async function step(page, s) {
+  if ("click" in s) await page.click(s.click);
+  else if ("fill" in s) await page.fill(s.fill, s.value);
+  else if ("press" in s) await page.keyboard.press(s.press);
+  else await page.waitForSelector(s.waitFor);
+}
+
+/** Lets an AI find its way: one line in, one line out, with the same page kept open in between. */
+async function explore() {
+  const browser = await chromium.launch();
+  let context, page;
+  const look = async () => {
+    // A click may still be opening another page, which ends whatever runs in the old one.
+    for (let i = 0; ; i++) try {
+      await page.waitForLoadState("load");
+      await page.waitForLoadState("networkidle", { timeout: 1500 }).catch(() => 0);
+      await page.evaluate(settled);
+      return { url: page.url(), title: await page.title(), controls: await page.evaluate(controls), picture: (await page.screenshot({ type: "jpeg", quality: 70, scale: "css" })).toString("base64") };
+    } catch (e) { if (i === 3) throw e; await page.waitForTimeout(400); }
+  };
+  for await (const line of createInterface({ input: process.stdin })) {
+    const ask = JSON.parse(line), answer = { done: 0 };
+    try {
+      if (ask.open) {
+        await context?.close(); context = page = null;
+        ({ context, page } = await fresh(browser, ask.open, ask.open.variant, ask.open.size));
+        await visit(page, ask.open, ask.open.route, ask.open.ready);
+      }
+      for (const s of ask.steps ?? []) { await step(page, s); answer.done++; }
+    } catch (e) { answer.problem = short(e); }
+    if (page) try { Object.assign(answer, await look()); } catch (e) { answer.problem ??= short(e); }
+    emit(answer);
+  }
+  await browser.close();
+}
+if (exploring) { await explore(); process.exit(0); }
+
 async function play(browser, { flow, variant, size }) {
   const at = { flow: flow.id, variant: variant.id, size: size.id };
   const states = new Map(flow.states.map((s) => [s.id, s]));
@@ -80,29 +174,13 @@ async function play(browser, { flow, variant, size }) {
   let context, page, cdp, here = null, open = false;
   const start = async () => {
     await context?.close();
-    context = await browser.newContext({
-      viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.scale, reducedMotion: "reduce", bypassCSP: true,
-      ...(variant.localStorage.length ? { storageState: { cookies: [], origins: [{ origin: new URL(job.baseUrl).origin, localStorage: variant.localStorage }] } } : {}),
-    });
-    const { hostname, protocol } = new URL(job.baseUrl);
-    await context.addCookies(variant.cookies.map((c) => ({ ...c, domain: hostname, path: "/", secure: protocol === "https:" || /^__(Host|Secure)-/.test(c.name) })));
-    const css = ["*{caret-color:transparent!important}", ...job.hide.map((s) => `${s}{display:none!important}`)].join("\n");
-    await context.addInitScript((css) => {
-      const add = () => { const s = document.createElement("style"); s.textContent = css; document.head.append(s); };
-      if (document.head) add(); else addEventListener("DOMContentLoaded", add, { once: true });
-    }, css);
-    for (const pattern of job.block) await context.route(pattern, (r) => r.abort());
-    page = await context.newPage();
-    page.setDefaultTimeout(job.stepTimeoutMs);
+    ({ context, page } = await fresh(browser, job, variant, size));
     cdp = await context.newCDPSession(page);
   };
 
   const run = async (steps, what) => {
     for (const [i, s] of (steps ?? []).entries()) try {
-      if ("click" in s) await page.click(s.click);
-      else if ("fill" in s) await page.fill(s.fill, s.value);
-      else if ("press" in s) await page.keyboard.press(s.press);
-      else await page.waitForSelector(s.waitFor);
+      await step(page, s);
     } catch (e) { throw new Error(`${what} ${i + 1} of ${steps.length} ${JSON.stringify(s)}: ${short(e)}`); }
   };
   const reach = async (s) => {
@@ -114,9 +192,7 @@ async function play(browser, { flow, variant, size }) {
       }
     } else if (!open || s.fresh !== false) {
       await start();
-      await page.goto(new URL(flow.route, job.baseUrl).href, { waitUntil: "load", timeout: 60_000 });
-      if (flow.ready) await page.waitForSelector(flow.ready, { timeout: 30_000 });
-      else await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => 0);
+      await visit(page, job, flow.route, flow.ready);
       open = true;
     }
     await run(s.steps, "step");

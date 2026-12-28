@@ -70,6 +70,8 @@ textarea { width:100%; min-height:84px; resize:vertical; font:inherit; color:inh
 #list { position:fixed; inset:0 0 0 auto; width:min(460px,100vw); z-index:9; overflow:auto; background:var(--panel); border-left:1px solid var(--line); box-shadow:-12px 0 40px #0004; padding:16px 18px 60px } #list h3 { margin:22px 0 0; font-size:14px }
 #who { border:1px solid var(--line); border-radius:10px; padding:11px 12px; display:grid; gap:8px; margin-top:14px } .dot::before { content:""; display:inline-block; width:9px; height:9px; border-radius:9px; background:var(--steel); margin-right:7px } .dot.on::before { background:#2c9a52 }
 .cmd { display:flex; gap:8px; align-items:center } .cmd code { flex:1; min-width:0; overflow-wrap:anywhere; background:var(--ground); padding:6px 8px; border-radius:6px; font-size:12px }
+#mapask { width:min(480px,calc(100vw - 32px)); border:1px solid var(--line); border-radius:12px; background:var(--panel); color:var(--ink); padding:18px 20px } #mapask::backdrop { background:#0006 } #mapask form { display:grid; gap:12px } #mapask h2 { margin:0 }
+.card .came { max-height:240px; overflow:auto }
 #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:20; background:var(--ink); color:var(--panel); padding:9px 16px; border-radius:9px } #toast:empty { display:none }
 @media (max-width:820px) { #work { display:block; height:auto } #panel { border-left:0; border-top:1px solid var(--line) } .sheet img { max-height:none } }
 </style>
@@ -86,6 +88,7 @@ textarea { width:100%; min-height:84px; resize:vertical; font:inherit; color:inh
   <span class="seg" id="variants" role="group" aria-label="顯示"></span>
   <input type="search" id="find" placeholder="搵畫面" aria-label="搵畫面">
   <label class="zoom">大細 <input type="range" id="zoom" min="60" max="420" step="10"></label>
+  <button class="btn" id="map" type="button">更新地圖</button>
   <button class="btn" id="openlist" type="button"></button>
 </header>
 <main></main>
@@ -103,6 +106,13 @@ textarea { width:100%; min-height:84px; resize:vertical; font:inherit; color:inh
     <div id="cards"></div>
   </aside>
 </div>
+<dialog id="mapask" aria-labelledby="maphead"><form method="dialog">
+  <h2 id="maphead">更新地圖</h2>
+  <p class="quiet">Claude 會喺個 app 度行一次，加返新畫面、修好去唔到嘅、拎走冇咗嘅。佢唔會改你個 app。</p>
+  <label for="mapwish"><b>有冇指定要加咩？</b>（可以留空）</label>
+  <textarea id="mapwish" placeholder="例如：加埋所有 Case，同埋設定頁"></textarea>
+  <div class="row"><button class="btn go" id="mapgo" type="submit" value="go">叫 Claude 更新</button><button class="btn" type="submit" value="">取消</button></div>
+</form></dialog>
 <aside id="list" aria-label="修改清單" hidden></aside>
 <div id="toast" role="status"></div>
 <script>
@@ -184,7 +194,7 @@ function draw() {
   document.documentElement.style.setProperty("--w", ui.zoom + "px");
   segments($("#sizes"), sizes.map((s) => [s.id, `${s.name} ${s.width}×${s.height}`]), size.id, (id) => save("size", ui.size = id));
   segments($("#variants"), config.variants.length < 2 ? [] : [[null, "全部"], ...config.variants.map((v) => [v.id, v.name])], ui.only, (id) => save("only", ui.only = id));
-  $("main").hidden = $("#find").hidden = $(".zoom").hidden = !!place; $("#work").hidden = !place; $("#back").hidden = $("#flow").hidden = !place && !wall;
+  $("main").hidden = $("#find").hidden = $(".zoom").hidden = !!place; $("#map").hidden = !!place || !!wall; $("#work").hidden = !place; $("#back").hidden = $("#flow").hidden = !place && !wall;
   $("#back").textContent = place && flow.states.length > 1 ? `← ${flow.name}` : "← 首頁";
   const at = place?.flow ?? wall; $("#flow").replaceChildren(...flows.map((f) => el("option", { value: f.id, textContent: f.name, selected: f.id === at })));
   const ready = opened().filter((o) => o.status === "ready").length;
@@ -214,24 +224,27 @@ function drawAll(size) {
   $("#layout").hidden = layouts.length < 2 || !!wall;
   const words = ui.find.toLowerCase().split(/\s+/).filter(Boolean), groups = new Map();
   const covers = !wall && ui.group === "flow" && !ui.layout && !words.length, used = flows.filter((f) => names(config.sizes, f.sizes).some((s) => s.id === size.id)), many = covers ? used.filter((f) => f.states.length > 1) : [];
+  // On the start page a section is a group: first its journeys, one cover each, then its single screens.
+  for (const f of many) { const key = f.group ?? "流程"; groups.has(key) || groups.set(key, []); groups.get(key).push({ flow: f, cover: true }); }
   for (const flow of wall ? [flowOf(wall)] : flows) if (!many.includes(flow) && names(config.sizes, flow.sizes).some((s) => s.id === size.id)) for (const state of flow.states) {
     const layout = state.layout ?? "其他";
     if (!wall && ui.layout && layout !== ui.layout) continue;
     const text = `${flow.id} ${flow.name} ${state.id} ${state.name} ${layout}`.toLowerCase();
     if (!words.every((w) => text.includes(w))) continue;
     // Flows of the same named group share one rail when each has a single screen.
-    const key = ui.group === "layout" ? layout : flow.states.length === 1 && flow.group ? flow.group : flow.name;
+    const key = ui.group === "layout" ? layout : (covers || flow.states.length === 1) && flow.group ? flow.group : flow.name;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push({ flow, state });
   }
   const sorted = ui.group === "layout" ? [...groups].sort((a, b) => a[0].localeCompare(b[0])) : [...groups];
-  $("main").replaceChildren(...(many.length ? [el("section", {}, el("h2", {}, "流程", el("small", { textContent: "撳入去睇每一步" })), el("div", { className: "rail" }, ...many.map((f) => cover(f, size))))] : []), ...sorted.map(([name, list]) => el("section", {}, el("h2", {}, name, el("small", { textContent: `${list.length} 個畫面` })),
+  $("main").replaceChildren(...sorted.map(([name, list]) => el("section", {}, el("h2", {}, name, el("small", { textContent: [[list.filter((e) => e.cover).length, "個流程"], [list.filter((e) => !e.cover).length, "個畫面"]].filter(([n]) => n).map((x) => x.join(" ")).join("、") })),
     el("div", { className: "rail" }, ...list.map((e) => {
+      if (e.cover) return cover(e.flow, size);
       const vs = shown(e.flow), n = el("div", { className: "state" }, el("div", { className: "pair" }, ...vs.map((v) => picture(e, v, size))),
         el("div", { className: "cap" }, el("b", { textContent: e.state.name, title: e.state.name }), el("span", { textContent: ui.group === "layout" ? e.flow.name : e.state.layout ?? "" })));
       n.style.setProperty("--n", vs.length); return n;
     })))));
-  if (!sorted.length && !many.length) $("main").append(el("p", { id: "empty", textContent: flows.length ? "搵唔到。清除搜尋，或者揀返所有版面。" : "未有 flow。喺 .showmei/flows/ 加一個。" }));
+  if (!sorted.length) $("main").append(el("p", { id: "empty", textContent: flows.length ? "搵唔到。清除搜尋，或者揀返所有版面。" : "地圖仲係空。撳「更新地圖」，叫 Claude 去搵有咩畫面。" }));
 }
 
 const formKey = () => `${data.root}|${place.flow}/${place.state}`;
@@ -338,14 +351,24 @@ function show(o, key = keyOf(o.target.flow, o.target.state, o.target.variant, o.
   if (place?.flow === flow && place?.state === state) draw(); else go(flow, state);
 }
 
+/** What a map order added and took off, by flow. */
+function came(o) {
+  const by = (list) => [...list.reduce((m, k) => { const [f, s] = k.split("/"); return m.set(f, [...(m.get(f) ?? []), s]); }, new Map())], { added, removed } = o.moves, name = (f) => flowOf(f)?.name ?? f;
+  return el("div", { className: "came" }, el("p", { className: "quiet", textContent: added.length || removed.length ? `加咗 ${added.length} 個畫面，拎走 ${removed.length} 個。` : "畫面冇增減。" }),
+    el("details", { open: true, hidden: !added.length }, el("summary", { textContent: "新加" }), ...by(added).map(([f, s]) => el("button", { type: "button", textContent: `${name(f)}（${s.length}）`, onclick: () => { $("#list").hidden = true; go(f, flowOf(f)?.states.length > 1 ? "" : s[0]); } }))),
+    removed.length > 0 && el("details", {}, el("summary", { textContent: "拎走咗" }), ...by(removed).map(([f, s]) => el("p", { className: "quiet", textContent: `${name(f)}（${s.length}）` }))),
+    o.broken.length > 0 && el("p", { className: "bad note", textContent: `${o.broken.length} 張仲去唔到：${o.broken[0]}` }));
+}
+
 function card(o, inList) {
   const t = o.target, own = keyOf(t.flow, t.state, t.variant, t.size), lost = o.session && !live(o.session) && ["sent", "working"].includes(o.status);
   const others = o.changes.filter((c) => c.key !== own), label = (key) => { const [f, s, v, z] = key.split("/"); return `${flowOf(f)?.name ?? f} · ${stateOf({ flow: f, state: s })?.name ?? s} · ${v} · ${z}`; };
   const n = el("article", { className: `card ${o.status}` },
-    el("header", {}, el("b", { textContent: `#${o.id} ${inList ? stateOf(t)?.name ?? t.state : ""}` }), el("span", { className: "status", textContent: (o.undo && o.status !== "undone" ? "還原：" : "") + WORDS[o.status] + (o.session ? ` · ${o.session.slice(0, 8)}` : "") })),
+    el("header", {}, el("b", { textContent: `#${o.id} ${o.kind === "map" ? "更新地圖" : inList ? stateOf(t)?.name ?? t.state : ""}` }), el("span", { className: "status", textContent: (o.undo && o.status !== "undone" ? "還原：" : "") + WORDS[o.status] + (o.session ? ` · ${o.session.slice(0, 8)}` : "") })),
     ...(inList ? [o.notes[0], ...(o.notes.length > 1 ? [o.notes.at(-1)] : [])] : o.notes).map((x) => el("p", { className: `note ${x.who}`, textContent: x.text })));
   if (o.status === "ready") {
-    if (o.checked === "none") n.append(el("p", { className: "quiet", textContent: "Claude 冇改到畫面，睇佢寫咩。" }));
+    if (o.kind === "map") n.append(came(o));
+    else if (o.checked === "none") n.append(el("p", { className: "quiet", textContent: "Claude 冇改到畫面，睇佢寫咩。" }));
     else {
       n.append(el("p", { className: "quiet", textContent: `${o.changes.length} 個畫面有變${o.changes.some((c) => c.key === own) ? "" : "，但你指住嗰個睇落一樣"}。${o.checked === "flow" ? "淨係重新影咗呢個 flow。" : "全部 flow 都重新影咗。"}` }));
       if (o.broken.length) n.append(el("p", { className: "bad note", textContent: `${o.broken.length} 個畫面而家去唔到：${o.broken[0]}` }));
@@ -354,14 +377,14 @@ function card(o, inList) {
     }
     const again = el("textarea", { value: replies[o.id] ?? "", placeholder: "仲有咩要改？", oninput: (e) => { replies[o.id] = e.target.value; } });
     again.style.minHeight = "54px"; again.setAttribute("aria-label", `再改 #${o.id}`);
-    n.append(el("div", { className: "row" }, btn("收貨", () => { look = null; act({ do: "accept", id: o.id }, "收咗貨"); }, "go"), o.commits.length > 0 && !o.undo && btn("還原", () => { look = null; act({ do: "undo", id: o.id }, "叫咗 Claude 還原"); })), again,
+    n.append(el("div", { className: "row" }, btn("收貨", () => { look = null; act({ do: "accept", id: o.id }, "收咗貨"); }, "go"), (o.kind === "map" || o.commits.length > 0 && !o.undo) && btn("還原", () => { look = null; act({ do: "undo", id: o.id }, o.kind === "map" ? "用返舊地圖" : "叫咗 Claude 還原"); })), again,
       el("div", { className: "row" }, btn("再改", async () => { if (!again.value.trim()) return again.focus(); if (await act({ do: "redo", id: o.id, text: again.value }, "交返畀同一個 Claude")) { delete replies[o.id]; look = null; draw(); } })));
   }
   if (lost) n.append(el("p", { className: "quiet", textContent: "呢張單跟開嘅 Claude session 閂咗。開返佢：" }), cmd(command(` --resume ${o.session}`)));
   // The list already says this once at its top.
   if (o.status === "sent" && !lost && !data.sessions.length && !inList) n.append(el("p", { className: "quiet", textContent: "未有 Claude 連住，所以未有人接。開個新 terminal，貼呢句：" }), cmd(command()));
   else if (o.status === "sent" && !lost && data.sessions.length && !data.sessions.some((s) => s.waiting) && !data.orders.some((x) => x.status === "working")) n.append(el("p", { className: "quiet", textContent: "Claude 連住咗，但未等單。去佢個 terminal 講「開工」。" }));
-  const row = el("div", { className: "row" }, inList && !look && btn("去呢個畫面", () => { $("#list").hidden = true; ui.size = t.size; go(t.flow, t.state); }),
+  const row = el("div", { className: "row" }, inList && !look && o.kind !== "map" && btn("去呢個畫面", () => { $("#list").hidden = true; ui.size = t.size; go(t.flow, t.state); }),
     o.status === "draft" && btn("交畀 Claude", () => send(o.id), "go"), lost && btn("畀第二個 session 做", () => act({ do: "send", id: o.id, session: null })),
     (o.status === "draft" || (o.status === "sent" && !o.commits.length)) && btn("刪除", () => act({ do: "delete", id: o.id }, "刪咗")));
   if (row.childNodes.length) n.append(row);
@@ -405,6 +428,11 @@ $("#back").onclick = up;
 history.scrollRestoration = "manual";
 addEventListener("scroll", () => { if (data && !place) scrolls[wall ?? ""] = scrollY; });
 $("#flow").onchange = (ev) => { const f = flowOf(ev.target.value); go(f.id, place || f.states.length === 1 ? f.states[0].id : ""); };
+$("#map").onclick = () => { $("#mapask").returnValue = ""; $("#mapask").showModal(); };
+$("#mapask").onclose = async () => {
+  if ($("#mapask").returnValue !== "go") return;
+  if (await act({ do: "map", text: $("#mapwish").value, session: live(ui.session) ? ui.session : null }, data.sessions.some((s) => s.waiting) ? "已交畀 Claude" : "已排隊，等 Claude 接")) { $("#mapwish").value = ""; $("#list").hidden = false; drawList(); }
+};
 $("#openlist").onclick = () => { $("#list").hidden = !$("#list").hidden; if (!$("#list").hidden) drawList(); };
 $("#ask").oninput = (ev) => { form().text = ev.target.value; keep(); drawBoxed(); };
 $("#ask").onkeydown = (ev) => { if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) submit(true); };

@@ -1,4 +1,5 @@
 mod capture;
+mod explore;
 mod home;
 mod mcp;
 mod orders;

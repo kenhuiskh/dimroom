@@ -36,8 +36,25 @@ pub struct Change {
     pub area: [f64; 4],
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// Change what a screen shows.
+    #[default]
+    Screen,
+    /// Bring the flows up to date with the app. It has no target.
+    Map,
+}
+
+/// Screens that an order added to the map or took off it, as `flow/state`.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct Moves {
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+}
+
 /// What the owner pointed at.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Target {
     pub flow: String,
     pub state: String,
@@ -63,6 +80,8 @@ impl Target {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Order {
     pub id: u32,
+    #[serde(default)]
+    pub kind: Kind,
     pub target: Target,
     pub status: Status,
     /// The session that does it, or did it last. Its follow-ups go back to the same one.
@@ -81,13 +100,24 @@ pub struct Order {
     /// Screens that could not be reached after the change.
     #[serde(default)]
     pub broken: Vec<String>,
+    #[serde(default)]
+    pub moves: Moves,
 }
 
 /// What a second look at the screens found.
+#[derive(Default)]
 pub struct Check {
     pub what: String,
+    pub moves: Moves,
     pub changes: Vec<Change>,
     pub broken: Vec<String>,
+}
+
+impl Order {
+    fn new(id: u32, target: Target, text: &str) -> Self {
+        let notes = vec![Note { who: "you".into(), text: text.into(), at: now() }];
+        Self { id, kind: Kind::Screen, target, status: Status::Draft, session: None, notes, undo: false, commits: vec![], checked: None, changes: vec![], broken: vec![], moves: Moves::default() }
+    }
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -114,6 +144,7 @@ pub fn now() -> u64 {
 pub struct Desk {
     dir: PathBuf,
     captures: PathBuf,
+    flows: PathBuf,
 }
 
 impl Desk {
@@ -122,7 +153,7 @@ impl Desk {
         for part in ["sessions", "before", "marked"] {
             std::fs::create_dir_all(dir.join(part))?;
         }
-        Ok(Self { dir, captures: project.captures()? })
+        Ok(Self { dir, captures: project.captures()?, flows: project.flows_dir() })
     }
 
     fn change<T>(&self, work: impl FnOnce(&mut Book) -> Result<T>) -> Result<T> {
@@ -166,6 +197,17 @@ impl Desk {
 
     // What the owner does.
 
+    /// Asks for the map to be brought up to date. One at a time: a second would redo the first.
+    pub fn map(&self, text: &str, session: Option<String>) -> Result<u32> {
+        self.change(|book| {
+            ensure!(!book.orders.iter().any(|o| o.kind == Kind::Map && !matches!(o.status, Status::Accepted | Status::Undone)), "上一張更新地圖嘅單未完");
+            book.last += 1;
+            let text = if text.trim().is_empty() { "更新地圖" } else { text.trim() };
+            book.orders.push(Order { kind: Kind::Map, status: Status::Sent, session, ..Order::new(book.last, Target::default(), text) });
+            Ok(book.last)
+        })
+    }
+
     pub fn add(&self, target: Target, text: &str, picture: Option<&[u8]>) -> Result<u32> {
         ensure!(!text.trim().is_empty(), "write what to change");
         self.change(|book| {
@@ -173,8 +215,7 @@ impl Desk {
             if let Some(bytes) = picture {
                 std::fs::write(self.marked(book.last), bytes)?;
             }
-            let notes = vec![Note { who: "you".into(), text: text.trim().into(), at: now() }];
-            book.orders.push(Order { id: book.last, target, status: Status::Draft, session: None, notes, undo: false, commits: vec![], checked: None, changes: vec![], broken: vec![] });
+            book.orders.push(Order::new(book.last, target, text.trim()));
             Ok(book.last)
         })
     }
@@ -217,6 +258,12 @@ impl Desk {
     /// Asks the session to take its commits back. Without any, there is nothing to take back.
     pub fn undo(&self, id: u32) -> Result<()> {
         let done = self.on(id, &[Status::Ready], |o| {
+            if o.kind == Kind::Map {
+                // The flows are showmei's own files, so it puts them back itself.
+                self.old_map(id)?;
+                o.status = Status::Undone;
+                return Ok(true);
+            }
             o.undo = !o.commits.is_empty();
             // Part of the story, for the board and for a later round.
             o.notes.push(Note { who: "you".into(), text: "還原".into(), at: now() });
@@ -264,9 +311,55 @@ impl Desk {
             let Some(at) = pick(&book.orders) else { return Ok(None) };
             let order = &mut book.orders[at];
             (order.status, order.session) = (Status::Working, Some(session.into()));
+            if order.kind == Kind::Map {
+                self.keep_map(order.id)?;
+            }
             self.keep_before(order.id)?;
             Ok(Some(order.clone()))
         })
+    }
+
+    fn keep_map(&self, id: u32) -> Result<()> {
+        let dir = self.before(id).join("flows");
+        if !dir.is_dir() {
+            // Copied under another name first, so that half a copy is never taken for the old map.
+            let half = self.before(id).join("flows.half");
+            let _ = std::fs::remove_dir_all(&half);
+            std::fs::create_dir_all(&half)?;
+            for file in flow_files(&self.flows) {
+                std::fs::copy(&file, half.join(file.file_name().context("no file name")?))?;
+            }
+            std::fs::rename(half, dir)?;
+        }
+        Ok(())
+    }
+
+    /// Puts the flows back as they were before a map order, with the pictures of screens that had left the board.
+    fn old_map(&self, id: u32) -> Result<()> {
+        let old = self.before(id).join("flows");
+        ensure!(old.is_dir(), "the old map of order {id} is gone");
+        for file in flow_files(&old) {
+            std::fs::copy(&file, self.flows.join(file.file_name().context("no file name")?))?;
+        }
+        for file in flow_files(&self.flows) {
+            if !old.join(file.file_name().context("no file name")?).is_file() {
+                std::fs::remove_file(file)?;
+            }
+        }
+        let _still = store::hold(&self.captures)?;
+        if let (Some(before), Some(mut m)) = (self.before_manifest(id), store::load(&self.captures)) {
+            for (key, shot) in before.shots {
+                if m.shots.contains_key(&key) {
+                    continue;
+                }
+                if let Some(file) = &shot.file {
+                    store::carry(self.before(id).join(file), self.captures.join(&m.run).join(file))?;
+                }
+                m.shots.insert(key, shot);
+            }
+            store::save(&self.captures, &m)?;
+        }
+        Ok(())
     }
 
     /// Keeps the pictures from before the order, without storing them twice. A second round still compares with the first ones.
@@ -307,7 +400,7 @@ impl Desk {
             }
             // Without a revert commit the change is still in the app, so it must not count as taken back.
             o.undo &= o.commits.len() > had;
-            (o.status, o.checked, o.changes, o.broken) = (Status::Ready, Some(check.what), check.changes, check.broken);
+            (o.status, o.checked, o.changes, o.broken, o.moves) = (Status::Ready, Some(check.what), check.changes, check.broken, check.moves);
             Ok(())
         })
     }
@@ -337,6 +430,10 @@ impl Desk {
         all.sort_by(|a, b| a.id.cmp(&b.id));
         all
     }
+}
+
+fn flow_files(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect()
 }
 
 /// Every picture in both captures that looks different. Tiny differences in smoothing do not count.

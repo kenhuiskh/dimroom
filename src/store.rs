@@ -63,12 +63,17 @@ fn lock(path: &Path) -> std::io::Result<std::fs::File> {
     Ok(file)
 }
 
+/// Writes the list of pictures. The caller holds them.
+pub fn save(captures: &Path, m: &Manifest) -> Result<()> {
+    let temp = captures.join("current.json.new");
+    std::fs::write(&temp, serde_json::to_vec_pretty(m)?)?;
+    std::fs::rename(&temp, captures.join("current.json")).context("cannot save the capture")
+}
+
 /// Makes `next` the current capture, then removes older runs.
 pub fn publish(captures: &Path, next: &Manifest) -> Result<()> {
     let _still = hold(captures)?;
-    let temp = captures.join("current.json.new");
-    std::fs::write(&temp, serde_json::to_vec_pretty(next)?)?;
-    std::fs::rename(&temp, captures.join("current.json")).context("cannot save the capture")?;
+    save(captures, next)?;
     for entry in std::fs::read_dir(captures)?.flatten() {
         let name = entry.file_name();
         if name.to_string_lossy().starts_with("run-") && *name != *next.run {

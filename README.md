@@ -27,7 +27,7 @@ showmei
 
 That is all. It adds what is missing and opens Claude Code in the same terminal, already told to start work. In a new app Claude first finds how the app runs, writes the steps to its main screens and takes the pictures. The board is at http://localhost:4888. Each app has its own board: when two are open, the second is at 4889. `showmei` prints the address.
 
-Claude Code asks for its own permissions, as always. Allow showmei's `next_order` and `finish_order` for good, so you are not asked again.
+Claude Code asks for its own permissions, as always. Allow showmei's `next_order`, `finish_order` and `explore` for good, so you are not asked again.
 
 Every other day it is the same command. Claude commits on the branch you are on and is told not to push, so choose the branch or worktree first.
 
@@ -39,6 +39,12 @@ Stay on the board:
 2. Claude changes the code and commits it. showmei photographs the screens again.
 3. Look at old and new, with every other screen that changed. Then 收貨 (accept), 再改 (another round) or 還原 (revert its commits).
 
+## Keep the map up to date
+
+The board shows the journeys in `.showmei/flows`. When the app has new pages, press 更新地圖. Claude walks through the app in a real browser, adds what is new, repairs what is not reached, and takes off what is gone. You see what came and went, and 還原 puts the old map back.
+
+Claude finds each way once and showmei replays it. So a capture is quick, uses no tokens, and takes the same way every time.
+
 ## When something does not work
 
 | You see | Do this |
@@ -48,7 +54,7 @@ Stay on the board:
 | 做緊 for a long time | Look at the terminal: Claude may be waiting for a permission |
 | Claude says showmei is missing | Type `/mcp` there to see why |
 | "does not answer. Start the app first" | Start the app, or correct `baseUrl` in `.showmei/showmei.json` |
-| A state could not be reached | Ask Claude to repair that flow |
+| 去唔到 on a picture | Press 更新地圖 |
 
 ## Good to know
 
@@ -80,7 +86,7 @@ Set `SHOWMEI_HOME` to use another folder than `~/.showmei`. `showmei doctor` lis
 
 | Part | Written in | Job |
 |---|---|---|
-| `src/` | Rust | Commands, projects, storage, orders, the board's server, the MCP server |
+| `src/` | Rust | Commands, projects, storage, orders, finding the way through an app, the board's server, the MCP server |
 | `worker/web.mjs` | JavaScript, Playwright | Plays flows in Chromium and takes the pictures |
 | `board/index.html` | One page, no build step | The board |
 

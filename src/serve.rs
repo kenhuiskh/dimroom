@@ -48,6 +48,7 @@ fn public(p: &Project) -> serde_json::Value {
 #[serde(tag = "do", rename_all = "lowercase")]
 enum Act {
     Add { target: Target, text: String, picture: Option<String> },
+    Map { text: String, session: Option<String> },
     Edit { id: u32, text: String },
     Send { id: u32, session: Option<String> },
     Accept { id: u32 },
@@ -65,6 +66,7 @@ async fn act(State(root): State<Root>, Json(act): Json<Act>) -> Response {
                 let bytes = picture.map(|p| base64::engine::general_purpose::STANDARD.decode(p)).transpose()?;
                 return Ok(Some(desk.add(target, &text, bytes.as_deref())?));
             }
+            Act::Map { text, session } => return Ok(Some(desk.map(&text, session)?)),
             Act::Edit { id, text } => desk.edit(id, &text)?,
             Act::Send { id, session } => desk.send(id, session)?,
             Act::Accept { id } => desk.accept(id)?,

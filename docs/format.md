@@ -47,6 +47,8 @@ A flow can also have `whole` (for all its states), `group`, and `sizes` or `vari
 
 When a state fails, the states that start from it are skipped and the rest go on.
 
+Claude writes these files with the `explore` tool of `showmei mcp`, which saves only steps that worked in a real browser. You can also write them by hand.
+
 ## Worker protocol
 
 The core starts the worker, writes one JSON job to its standard input, and reads one JSON event per line from its output.
@@ -59,5 +61,7 @@ Job: `baseUrl`, `outDir`, `jobs` (flows at once), `stepTimeoutMs`, `hide`, `bloc
 | `failed` | `flow`, `state`, `variant`, `size`, `problem` |
 | `fatal` | `problem`. Nothing is saved, and the last capture stays |
 | `done` | none |
+
+`web.mjs --explore` keeps one page open instead. Each line in has `open` (a page, as in a job) or `steps`, and each line out has `done` (steps that worked), `problem`, `url`, `title`, `controls` and `picture`.
 
 Beside each picture the worker writes a `.json` file with the same name: a list of what can be seen there, each with `name` (how the page names the element), `text`, and `at` (x, y, width and height as parts of the picture). The board uses it to say what is inside a marked box.

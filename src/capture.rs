@@ -19,7 +19,7 @@ pub struct Options {
 
 #[derive(Default, Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Session {
+pub struct Session {
     cookies: Vec<Item>,
     local_storage: Vec<Item>,
 }
@@ -64,7 +64,7 @@ fn parse_session(text: &str) -> Result<Session> {
     Ok(session)
 }
 
-async fn sign_in(project: &Project, variant: &Variant, url: &str) -> Result<Session> {
+pub async fn sign_in(project: &Project, variant: &Variant, url: &str) -> Result<Session> {
     let Some(command) = &variant.session else { return Ok(Session::default()) };
     let out = Command::new("sh").arg("-c").arg(command).current_dir(&project.root).env("SHOWMEI_BASE_URL", url).stdin(Stdio::null()).output().await?;
     ensure!(out.status.success(), "the session command of \"{}\" failed: {}", variant.id, String::from_utf8_lossy(&out.stderr).trim());
