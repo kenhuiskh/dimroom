@@ -1,6 +1,6 @@
 [package]
 name = "showmei"
-version = "0.0.2"
+version = "0.0.3"
 edition = "2024"
 description = "See every screen of your app on one board."
 license = "MIT"
