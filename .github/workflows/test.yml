@@ -1,0 +1,38 @@
+name: Test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The same four targets as scripts/release.sh, each on a real computer of its kind.
+        include:
+          - { name: Mac with Apple chip, on: macos-latest, target: aarch64-apple-darwin }
+          - { name: Mac with Intel chip, on: macos-15-intel, target: x86_64-apple-darwin }
+          - { name: Linux x64, on: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { name: Linux ARM, on: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    env:
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy --target ${{ matrix.target }} && rustup default stable
+      - name: Libraries that Chromium needs
+        if: runner.os == 'Linux'
+        run: npx --yes playwright@1.66.0 install-deps chromium-headless-shell
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked --no-fail-fast
