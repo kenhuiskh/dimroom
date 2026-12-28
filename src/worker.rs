@@ -66,6 +66,7 @@ pub async fn setup() -> Result<()> {
     }
     match found {
         Browser { ok: true, version: chromium, browsers, .. } => println!("Ready: Node {version}, Chromium {} in {}", chromium.unwrap_or_default(), browsers.unwrap_or_default()),
+        Browser { .. } if cfg!(target_os = "linux") => bail!("Chromium is here but does not start. This Linux probably lacks libraries it needs. Install them once (it asks for your password), then run showmei again:\n  cd {} && {}npx playwright install-deps chromium-headless-shell", dir.display(), crate::node::path_hint()),
         Browser { error, .. } => bail!("Chromium does not start: {}", error.unwrap_or_default()),
     }
     Ok(())

@@ -35,6 +35,11 @@ pub fn tool(name: &str) -> Command {
     c
 }
 
+/// What to put before a command the owner types, so that it finds showmei's own Node.
+pub fn path_hint() -> String {
+    own_bin().map_or(String::new(), |b| format!("PATH={}:$PATH ", b.display()))
+}
+
 /// The version in use, and whether it is new enough.
 pub async fn version() -> Option<(String, bool)> {
     let out = tool("node").arg("--version").output().await.ok().filter(|o| o.status.success())?;

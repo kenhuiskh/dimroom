@@ -7,10 +7,12 @@ import { chromium } from "playwright";
 
 if (process.argv[2] === "--check") {
   // The headless shell is what a headless launch uses.
-  const full = chromium.executablePath();
+  // Up to the folder that holds chromium-<number>: how deep the program is differs on each system.
+  let at = chromium.executablePath(), browsers = null;
+  for (; dirname(at) !== at; at = dirname(at)) if (/[\\/]chromium-\d+$/.test(at)) { browsers = dirname(at); break; }
   let ok = false, version = null, error = null;
   try { const b = await chromium.launch(); version = b.version(); ok = true; await b.close(); } catch (e) { error = e.message.split("\n")[0]; }
-  console.log(JSON.stringify({ ok, version, browsers: dirname(dirname(dirname(dirname(dirname(dirname(full)))))) , error }));
+  console.log(JSON.stringify({ ok, version, browsers, error }));
   process.exit(0);
 }
 

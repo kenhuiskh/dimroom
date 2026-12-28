@@ -13,14 +13,15 @@ It works with any web app that runs in a browser. It does not depend on a framew
 
 ## Start
 
-Put the `showmei` program anywhere, and run it in your app's folder:
-
 ```sh
+curl -fsSL https://raw.githubusercontent.com/kenhuiskh/showmei/main/install.sh | sh
 cd your-app
-~/Downloads/showmei          # or: ~/Downloads/showmei path/to/your-app
+showmei
 ```
 
-To type only `showmei`, move it to a folder on your PATH, such as `/usr/local/bin`.
+This puts one program in `~/.local/bin`, for macOS and Linux, on ARM or Intel. You can also take it from [Releases](https://github.com/kenhuiskh/showmei/releases), keep it anywhere, and run it as `~/Downloads/showmei .` in your app's folder.
+
+If your browser downloaded it, macOS stops it the first time, because the program is not signed by Apple. Choose Open Anyway in System Settings, Privacy & Security, or run `xattr -d com.apple.quarantine ~/Downloads/showmei`. The command above does not have this problem.
 
 You need [Claude Code](https://claude.com/claude-code). showmei checks for the rest each time it starts, and gets what this computer does not have:
 
@@ -115,7 +116,7 @@ You need Rust.
 
 ```sh
 cargo install --path .       # for this computer: puts showmei in ~/.cargo/bin
-scripts/release.sh           # for others: dist/showmei-<version>-<system>.tar.gz
+scripts/release.sh           # for others: all four systems, in dist/
 ```
 
 ## Test
