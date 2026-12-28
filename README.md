@@ -13,19 +13,26 @@ It works with any web app that runs in a browser. It does not depend on a framew
 
 ## Start
 
-You need Rust, Node 22 or later, and Claude Code. Install once, from this folder:
+Put the `showmei` program anywhere, and run it in your app's folder:
 
 ```sh
-cargo install --path .
+cd your-app
+~/Downloads/showmei          # or: ~/Downloads/showmei path/to/your-app
 ```
 
-Then, in your app's folder:
+To type only `showmei`, move it to a folder on your PATH, such as `/usr/local/bin`.
 
-```sh
-showmei
-```
+You need [Claude Code](https://claude.com/claude-code). showmei checks for the rest each time it starts, and gets what this computer does not have:
 
-That is all. It adds what is missing, opens Claude Code in the same terminal, already told to start work, and opens the board in your browser. The board says what to do next:
+| | Used when it is there | Otherwise |
+|---|---|---|
+| Node | Yours, from version 22 | Its own, from nodejs.org, in `~/.showmei/node` |
+| Playwright | | The exact version it needs, in `~/.showmei/worker` |
+| Chromium | The one in Playwright's folder | Downloaded there |
+
+It changes nothing else on the computer.
+
+It then opens Claude Code in the same terminal, already told to start work, and opens the board in your browser. The board says what to do next:
 
 1. **連 Claude**: done, once Claude Code has started.
 2. **畫地圖**: a new app has no map yet. Press 開始探索, and Claude finds how the app runs, walks through its main journeys and photographs every screen. It does not begin before you press, because this uses tokens.
@@ -87,8 +94,8 @@ Claude finds each way once and showmei replays it. So a capture is quick, uses n
 | Your flows and settings | `.showmei/` in your app; keep it in git | by hand |
 | Pictures | `~/.showmei/captures` | `showmei clean` |
 | Orders, and the old pictures of open ones | `~/.showmei/orders` | by hand; `clean` keeps them |
-| Web worker (Playwright, exact version) | `~/.showmei/worker` | `showmei clean --all` |
-| Chromium | Playwright's shared folder; `showmei doctor` shows it | `npx playwright uninstall` |
+| Web worker (Playwright, exact version), and Node if showmei brought it | `~/.showmei/worker`, `~/.showmei/node` | `showmei clean --all` |
+| Chromium | Playwright's own folder, `~/Library/Caches/ms-playwright` on a Mac, or `PLAYWRIGHT_BROWSERS_PATH` when you set it. `showmei doctor` shows which | `npx playwright uninstall` |
 
 Set `SHOWMEI_HOME` to use another folder than `~/.showmei`. `showmei doctor` lists everything with its size.
 
@@ -101,6 +108,15 @@ Set `SHOWMEI_HOME` to use another folder than `~/.showmei`. `showmei doctor` lis
 | `board/index.html` | One page, no build step | The board |
 
 The core only knows the worker's protocol, so another worker can photograph Mac apps later.
+
+## Build it yourself
+
+You need Rust.
+
+```sh
+cargo install --path .       # for this computer: puts showmei in ~/.cargo/bin
+scripts/release.sh           # for others: dist/showmei-<version>-<system>.tar.gz
+```
 
 ## Test
 

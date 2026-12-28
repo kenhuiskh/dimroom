@@ -23,6 +23,7 @@ h1 { margin:0; font-size:17px } h1 span { color:var(--red) }
 select, input[type=search] { border:1px solid var(--line); border-radius:8px; background:var(--panel); padding:5px 9px; max-width:220px }
 label.zoom { display:inline-flex; align-items:center; gap:8px; color:var(--soft) }
 main { padding:8px 20px 80px } #guidebox { padding:0 20px }
+#kinds { display:flex; flex-wrap:wrap; gap:7px; padding:16px 20px 0 } #kinds button { border:1px solid var(--line); background:var(--panel); border-radius:99px; padding:4px 13px; cursor:pointer } #kinds button small { color:var(--soft); margin-left:5px } #kinds button[aria-pressed=true] { background:var(--ink); color:var(--panel) } #kinds button[aria-pressed=true] small { color:inherit }
 section { margin-top:28px }
 h2 { margin:0 0 12px; font-size:16px; display:flex; gap:10px; align-items:baseline } h2 small { font-weight:400; color:var(--soft) }
 .rail { display:flex; flex-wrap:wrap; row-gap:26px }
@@ -86,7 +87,6 @@ textarea { width:100%; min-height:84px; resize:vertical; font:inherit; color:inh
   <button class="btn" id="back" type="button">← 全部畫面</button>
   <span id="about" role="status"></span>
   <span class="seg" id="group" role="group" aria-label="點樣分組"></span>
-  <select id="layout" aria-label="版面"></select>
   <select id="flow" aria-label="Flow"></select>
   <span class="seg" id="sizes" role="group" aria-label="畫面大細"></span>
   <span class="seg" id="variants" role="group" aria-label="顯示"></span>
@@ -96,6 +96,7 @@ textarea { width:100%; min-height:84px; resize:vertical; font:inherit; color:inh
   <button class="btn" id="openlist" type="button"></button>
 </header>
 <div id="guidebox"></div>
+<div id="kinds" role="group" aria-label="邊類畫面"></div>
 <main></main>
 <div id="work" hidden>
   <nav id="film" aria-label="呢個 flow 嘅畫面"></nav>
@@ -182,6 +183,7 @@ function go(flow, state) { location.hash = [flow, state].filter(Boolean).join("/
 /** From a screen to its flow, and from a flow to the start. A flow with one screen has no page of its own. */
 const up = () => go(place && flowOf(place.flow).states.length > 1 ? place.flow : "");
 function fromHash() {
+  if (!data) return;
   const [f, s] = decodeURIComponent(location.hash.slice(1)).split("/"), was = place;
   wall = !s && flowOf(f)?.states.length > 1 ? f : null;
   place = flowOf(f)?.states.some((x) => x.id === s) ? { flow: f, state: s } : null;
@@ -207,9 +209,9 @@ function draw() {
   document.title = `${ready ? `(${ready}) ` : ""}${config.name} · showmei 燒味`;
   const shots = Object.values(capture?.shots ?? {}), bad = shots.filter((s) => s.problem).length;
   $("#about").textContent = place ? "" : capture ? `${config.name} · ${shots.length - bad} 張${bad ? ` · ${bad} 張去唔到` : ""} · ${new Date(capture.finished * 1000).toLocaleString("zh-HK", { dateStyle: "medium", timeStyle: "short" })}` : config.name;
-  if (place) { $("#group").hidden = $("#layout").hidden = true; drawWork(flow, size); } else drawAll(size);
+  if (place) { $("#group").hidden = $("#kinds").hidden = true; drawWork(flow, size); } else drawAll(size);
   // Nothing to sort or search yet.
-  if (!flows.length) for (const id of ["#group", "#layout", "#sizes", "#variants", "#find", ".zoom"]) $(id).hidden = true;
+  if (!flows.length) for (const id of ["#group", "#kinds", "#sizes", "#variants", "#find", ".zoom"]) $(id).hidden = true;
   if (!$("#list").hidden) drawList();
   document.documentElement.style.setProperty("--head", $("body > header").offsetHeight + "px");
 }
@@ -251,17 +253,19 @@ async function askMap(text) {
 
 function drawAll(size) {
   const { config, flows } = data;
-  segments($("#group"), wall ? [] : [["flow", "跟 flow"], ["layout", "跟版面"]], ui.group, (id) => save("group", ui.group = id));
-  const layouts = [...new Set(flows.flatMap((f) => f.states.map((s) => s.layout ?? "其他")))].sort();
-  $("#layout").replaceChildren(el("option", { value: "", textContent: "所有版面" }), ...layouts.map((l) => el("option", { value: l, textContent: l, selected: l === ui.layout })));
-  $("#layout").hidden = layouts.length < 2 || !!wall;
+  segments($("#group"), wall ? [] : [["flow", "跟 flow"], ["layout", "跟類型"]], ui.group, (id) => save("group", ui.group = id));
+  // The kinds of screen here, most common first.
+  const kinds = new Map(); for (const f of wall ? [flowOf(wall)] : flows) for (const s of f.states) { const l = s.layout ?? "其他"; kinds.set(l, (kinds.get(l) ?? 0) + 1); }
+  if (!kinds.has(ui.layout)) ui.layout = "";
+  $("#kinds").hidden = kinds.size < 2;
+  $("#kinds").replaceChildren(...[["", "全部"], ...[...kinds].sort((a, b) => b[1] - a[1]).map(([l]) => [l, l])].map(([l, name]) => { const b = el("button", { type: "button", onclick: () => { ui.layout = l; draw(); } }, name, l && el("small", { textContent: kinds.get(l) })); b.setAttribute("aria-pressed", String(l === ui.layout)); return b; }));
   const words = ui.find.toLowerCase().split(/\s+/).filter(Boolean), groups = new Map();
   const covers = !wall && ui.group === "flow" && !ui.layout && !words.length, used = flows.filter((f) => names(config.sizes, f.sizes).some((s) => s.id === size.id)), many = covers ? used.filter((f) => f.states.length > 1) : [];
   // On the start page a section is a group: first its journeys, one cover each, then its single screens.
   for (const f of many) { const key = f.group ?? "流程"; groups.has(key) || groups.set(key, []); groups.get(key).push({ flow: f, cover: true }); }
   for (const flow of wall ? [flowOf(wall)] : flows) if (!many.includes(flow) && names(config.sizes, flow.sizes).some((s) => s.id === size.id)) for (const state of flow.states) {
     const layout = state.layout ?? "其他";
-    if (!wall && ui.layout && layout !== ui.layout) continue;
+    if (ui.layout && layout !== ui.layout) continue;
     const text = `${flow.id} ${flow.name} ${state.id} ${state.name} ${layout}`.toLowerCase();
     if (!words.every((w) => text.includes(w))) continue;
     // Flows of the same named group share one rail when each has a single screen.
@@ -277,7 +281,7 @@ function drawAll(size) {
         el("div", { className: "cap" }, el("b", { textContent: e.state.name, title: e.state.name }), el("span", { textContent: ui.group === "layout" ? e.flow.name : e.state.layout ?? "" })));
       n.style.setProperty("--n", vs.length); return n;
     })))));
-  if (!sorted.length && flows.length) $("main").append(el("p", { id: "empty", textContent: "搵唔到。清除搜尋，或者揀返所有版面。" }));
+  if (!sorted.length && flows.length) $("main").append(el("p", { id: "empty", textContent: "搵唔到。清除搜尋，或者揀返「全部」。" }));
 }
 
 const formKey = () => `${data.root}|${place.flow}/${place.state}`;
@@ -480,7 +484,6 @@ $("#ask").oninput = (ev) => { form().text = ev.target.value; keep(); drawBoxed()
 $("#ask").onkeydown = (ev) => { if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) submit(true); };
 $("#now").onclick = () => submit(true); $("#later").onclick = () => submit(false);
 $("#unbox").onclick = () => { form().area = null; keep(); draw(); };
-$("#layout").onchange = (ev) => { ui.layout = ev.target.value; draw(); };
 $("#find").oninput = (ev) => { ui.find = ev.target.value; draw(); };
 $("#zoom").value = ui.zoom;
 $("#zoom").oninput = (ev) => { save("zoom", ui.zoom = Number(ev.target.value)); document.documentElement.style.setProperty("--w", ui.zoom + "px"); };

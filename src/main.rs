@@ -2,6 +2,7 @@ mod capture;
 mod explore;
 mod home;
 mod mcp;
+mod node;
 mod orders;
 mod project;
 mod serve;
@@ -28,6 +29,8 @@ struct Cli {
     /// Open this Claude Code session again, in place of a new one
     #[arg(long, value_name = "SESSION")]
     resume: Option<String>,
+    /// The app's folder, as in `showmei .`
+    folder: Option<PathBuf>,
     #[command(subcommand)]
     command: Option<Cmd>,
 }
@@ -69,7 +72,7 @@ enum Cmd {
     Doctor,
     /// Delete all captures; they can be made again
     Clean {
-        /// Also delete the web worker
+        /// Also delete the web worker, and showmei's own Node
         #[arg(long)]
         all: bool,
     },
@@ -89,7 +92,7 @@ async fn main() -> ExitCode {
 async fn run(cli: Cli) -> Result<ExitCode> {
     let here = cli.project.clone().unwrap_or_else(|| PathBuf::from("."));
     let Some(command) = cli.command else {
-        start::run(&here, cli.resume).await?;
+        start::run(&cli.folder.unwrap_or(here), cli.resume).await?;
         return Ok(ExitCode::SUCCESS);
     };
     match command {
@@ -121,8 +124,11 @@ async fn doctor(here: &std::path::Path) -> Result<()> {
     let row = |what: &str, value: String| println!("{what:<12}{value}");
     let folder = |p: PathBuf| format!("{}  {}", home::human(home::size_of(&p)), p.display());
     row("showmei", format!("{}  {}", env!("CARGO_PKG_VERSION"), std::env::current_exe()?.display()));
-    let node = tokio::process::Command::new("node").arg("--version").output().await;
-    row("Node", node.map_or("missing: install Node 22 or later".into(), |o| String::from_utf8_lossy(&o.stdout).trim().to_string()));
+    row("Node", match node::version().await {
+        Some((v, true)) if node::own() => format!("{v}  {}  (showmei's own)", folder(node::dir()?)),
+        Some((v, true)) => v,
+        _ => "none that is new enough: showmei gets its own when it needs it".into(),
+    });
     row("Captures", folder(home::captures_dir()?));
     row("Orders", folder(home::orders_dir()?));
     row("Web worker", folder(home::worker_dir()?));
@@ -130,7 +136,7 @@ async fn doctor(here: &std::path::Path) -> Result<()> {
         let b = worker::browser().await?;
         row("Chromium", if b.ok { b.version.unwrap_or_default() } else { format!("does not start: {}", b.error.unwrap_or_default()) });
         if let Some(dir) = b.browsers {
-            row("", format!("{}  (shared with your other Playwright projects)", folder(dir.into())));
+            row("", format!("{}  ({})", folder(dir.into()), if std::env::var_os("PLAYWRIGHT_BROWSERS_PATH").is_some() { "from PLAYWRIGHT_BROWSERS_PATH" } else { "Playwright's usual folder, shared with your other projects" }));
         }
     } else {
         row("", "not installed or out of date: run \"showmei setup\"".into());
@@ -142,11 +148,11 @@ async fn doctor(here: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-/// Only ever removes the two folders that can be made again. Orders stay.
+/// Only ever removes folders that can be made again. Orders stay.
 fn clean(all: bool) -> Result<()> {
     let mut dirs = vec![home::captures_dir()?];
     if all {
-        dirs.push(home::worker_dir()?);
+        dirs.extend([home::worker_dir()?, node::dir()?]);
     }
     for dir in dirs.into_iter().filter(|d| d.is_dir()) {
         let size = home::human(home::size_of(&dir));

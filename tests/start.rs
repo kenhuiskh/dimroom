@@ -16,7 +16,7 @@ fn one_command_gets_a_new_app_ready() {
     }
     std::fs::create_dir_all(&root).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("claude"), "#!/bin/sh\npwd > called\nfor a in \"$@\"; do echo \"$a\" >> called; done\n").unwrap();
+    std::fs::write(bin.join("claude"), "#!/bin/sh\n[ \"$1\" = --version ] && exit\npwd > called\nfor a in \"$@\"; do echo \"$a\" >> called; done\n").unwrap();
     std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
     for program in ["open", "xdg-open"] {
         std::fs::write(bin.join(program), "#!/bin/sh\n").unwrap();
@@ -28,7 +28,11 @@ fn one_command_gets_a_new_app_ready() {
         std::fs::read_to_string(root.join("called")).unwrap().lines().map(String::from).collect::<Vec<_>>()
     };
 
-    let called = start(&[]);
+    // A missing tool is named, and the app is left as it was.
+    let without = Command::new(BIN).current_dir(&root).env("PATH", "/usr/bin:/bin").env("SHOWMEI_HOME", &home).output().unwrap();
+    assert!(!without.status.success() && String::from_utf8_lossy(&without.stderr).contains("Claude Code is missing") && !root.join(".showmei").exists());
+
+    let called = start(&["."]);
     assert_eq!(std::fs::read_dir(root.join(".showmei/flows")).unwrap().count(), 0, "a new app has an empty map");
     assert!(root.join(".showmei/showmei.json").is_file() && !root.join(".mcp.json").exists());
     assert!(called[0].ends_with("start-app"));
@@ -57,7 +61,7 @@ fn one_command_gets_a_new_app_ready() {
         std::fs::write(bin.join(program), format!("#!/bin/sh\necho \"$1\" >> '{}'\n", root.join("opened").display())).unwrap();
         std::fs::set_permissions(bin.join(program), std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    std::fs::write(bin.join("claude"), format!("#!/bin/sh\necho x > called\n'{BIN}' serve & sleep 3; kill $!\n")).unwrap();
+    std::fs::write(bin.join("claude"), format!("#!/bin/sh\n[ \"$1\" = --version ] && exit\necho x > called\n'{BIN}' serve & sleep 3; kill $!\n")).unwrap();
     start(&[]);
     let opened = std::fs::read_to_string(root.join("opened")).expect("the browser opened");
     assert!(opened.starts_with("http://localhost:4") && opened.lines().count() == 1, "{opened}");

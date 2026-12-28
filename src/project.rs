@@ -114,6 +114,9 @@ pub struct Flow {
     pub states: Vec<State>,
 }
 
+/// More kinds of screen than this are no help to choose from.
+pub const MANY_KINDS: usize = 14;
+
 pub struct Project {
     /// The app's folder, which holds `.showmei/`. Session commands run here.
     pub root: PathBuf,
@@ -162,6 +165,11 @@ impl Project {
         self.flows.push(flow);
         self.check()?;
         Ok(self)
+    }
+
+    /// The kinds of screen the flows name, each once.
+    pub fn kinds(&self) -> Vec<&str> {
+        self.flows.iter().flat_map(|f| f.states.iter().filter_map(|s| s.layout.as_deref())).collect::<std::collections::BTreeSet<_>>().into_iter().collect()
     }
 
     pub fn flows_dir(&self) -> PathBuf {

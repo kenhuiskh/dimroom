@@ -42,7 +42,7 @@ A flow opens `route` once, waits for `ready`, and visits its states in order.
 | `back` | Steps that return to `from`, such as closing a dialog. Without it, showmei opens the route again and replays the way there |
 | `fresh` | For a state without `from`: `false` means its steps work from any earlier state, so the page is not opened again |
 | `whole` | `true` photographs the whole page, up to 12 windows high, in place of what the window shows. Use it for pages people read by scrolling, such as a home page or an article. Leave it out for app screens: a bar fixed to the window would cover the middle of the picture |
-| `layout` | The kind of screen, for "By layout" |
+| `layout` | The kind of screen in plain words, such as form or wrong answer. The board filters by it, so use few: about ten for the whole app |
 
 A flow can also have `whole` (for all its states), `group`, and `sizes` or `variants` (lists of ids) to use only some of them. Ids use lowercase letters, digits and hyphens.
 

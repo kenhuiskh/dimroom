@@ -35,8 +35,9 @@ fn two_apps_have_two_boards() {
         std::fs::create_dir_all(app).unwrap();
         assert!(run(app, &["init"]).wait().unwrap().success());
     }
-    // Two free ports in a row.
-    let port = (0..50).map(|_| TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()).find(|p| *p < 65000 && TcpListener::bind(("127.0.0.1", p + 1)).is_ok()).unwrap();
+    // Three free ports in a row, below the ones the system gives out.
+    let first = 20_000 + (std::process::id() % 20_000) as u16;
+    let port = (first..first + 500).step_by(3).find(|p| (0..3).all(|i| TcpListener::bind(("127.0.0.1", p + i)).is_ok())).unwrap();
     let args = ["mcp", "--port", &port.to_string()];
     let mut one = run(&apps[0], &args);
     wait_for(port, &apps[0]);

@@ -170,7 +170,7 @@ pub async fn run(project: &Project, options: Options) -> Result<Report> {
 }
 
 async fn drive(worker: &std::path::Path, job: &serde_json::Value, total: usize, at: u64, commit: Option<String>) -> Result<(BTreeMap<String, Shot>, u64, Vec<String>)> {
-    let mut child = Command::new("node").arg("web.mjs").current_dir(worker).stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true).spawn().context("node did not start")?;
+    let mut child = crate::node::tool("node").arg("web.mjs").current_dir(worker).stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true).spawn().context("node did not start")?;
     let mut stdin = child.stdin.take().context("no worker input")?;
     stdin.write_all(&serde_json::to_vec(job)?).await?;
     drop(stdin);

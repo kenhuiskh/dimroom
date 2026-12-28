@@ -3,7 +3,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::process::Stdio;
-use tokio::process::Command;
+use crate::node::tool;
 
 const FILES: [(&str, &str); 3] = [
     ("web.mjs", include_str!("../worker/web.mjs")),
@@ -29,6 +29,7 @@ pub fn installed() -> Result<bool> {
 
 /// Writes the worker's files, and installs its packages when they are missing or changed.
 pub async fn install() -> Result<PathBuf> {
+    crate::node::ready().await?;
     let dir = crate::home::worker_dir()?;
     if current(&dir) {
         return Ok(dir);
@@ -41,27 +42,30 @@ pub async fn install() -> Result<PathBuf> {
     if !(lock_same && dir.join("node_modules/playwright").is_dir()) {
         // On standard error: under `showmei mcp`, standard output belongs to the protocol.
         eprintln!("Installing the web worker in {}", dir.display());
-        let status = Command::new("npm").args(["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"]).current_dir(&dir).stdout(Stdio::null()).status().await;
-        ensure!(status.context("npm did not start. showmei needs Node 22 or later")?.success(), "npm could not install the web worker");
+        let status = tool("npm").args(["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"]).current_dir(&dir).stdout(Stdio::null()).status().await;
+        ensure!(status.context("npm did not start")?.success(), "npm could not install the web worker");
     }
     Ok(dir)
 }
 
 pub async fn browser() -> Result<Browser> {
-    let out = Command::new("node").args(["web.mjs", "--check"]).current_dir(crate::home::worker_dir()?).output().await.context("node did not start")?;
+    let out = tool("node").args(["web.mjs", "--check"]).current_dir(crate::home::worker_dir()?).output().await.context("node did not start")?;
     serde_json::from_slice(&out.stdout).with_context(|| format!("the web worker did not start: {}", String::from_utf8_lossy(&out.stderr).trim()))
 }
 
 /// Installs the worker, and the browser it needs unless Playwright already has it.
 pub async fn setup() -> Result<()> {
+    let version = crate::node::ready().await?;
     let dir = install().await?;
-    if !browser().await?.ok {
-        println!("Downloading Playwright's headless Chromium");
-        let status = Command::new("npx").args(["playwright", "install", "chromium-headless-shell"]).current_dir(&dir).status().await?;
+    let mut found = browser().await?;
+    if !found.ok {
+        println!("Downloading Playwright's Chromium to {}. This happens once", found.browsers.as_deref().unwrap_or("its usual folder"));
+        let status = tool("npx").args(["playwright", "install", "chromium-headless-shell"]).current_dir(&dir).status().await?;
         ensure!(status.success(), "Playwright could not install its browser");
+        found = browser().await?;
     }
-    match browser().await? {
-        Browser { ok: true, version, .. } => println!("Ready: Chromium {}", version.unwrap_or_default()),
+    match found {
+        Browser { ok: true, version: chromium, browsers, .. } => println!("Ready: Node {version}, Chromium {} in {}", chromium.unwrap_or_default(), browsers.unwrap_or_default()),
         Browser { error, .. } => bail!("Chromium does not start: {}", error.unwrap_or_default()),
     }
     Ok(())

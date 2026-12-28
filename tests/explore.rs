@@ -59,7 +59,7 @@ fn a_way_is_found_saved_and_put_back() {
     assert_eq!(act(json!({ "do": "map", "text": "Add the quiz" })), 200);
     assert_eq!(act(json!({ "do": "map", "text": "again" })), 409, "one map order at a time");
     let order = s.call("next_order", json!({})).0;
-    for part in ["BRING THE MAP UP TO DATE", "Add the quiz", "old \"Old\"", "a cheaper model than your own"] {
+    for part in ["BRING THE MAP UP TO DATE", "Add the quiz", "old \"Old\"", "Kinds of screen", "a cheaper model than your own"] {
         assert!(order.contains(part), "{part} is missing in {order}");
     }
 

@@ -10,15 +10,17 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 pub async fn run(here: &Path, resume: Option<String>) -> Result<()> {
-    let here = std::path::absolute(here)?;
+    // The tools first, so that a missing one leaves nothing behind in the app.
+    let claude = Command::new("claude").arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status();
+    ensure!(claude.is_ok_and(|s| s.success()), "Claude Code is missing. Get it from https://claude.com/claude-code");
+    worker::setup().await?;
+    // Resolves "." and links, so one app is always the same project.
+    let here = here.canonicalize().with_context(|| format!("there is no folder {}", here.display()))?;
     if !here.ancestors().any(|d| d.join(".showmei/showmei.json").is_file()) {
         ensure!(std::env::home_dir().is_none_or(|h| h != here), "this is your home folder. Go to your app's folder first");
         println!("Added {}", project::init(&here)?.display());
     }
     let project = Project::find(&here)?;
-    if !worker::installed()? {
-        worker::setup().await?;
-    }
     if let Some((port, _)) = serve::find(&project.root, 4888).await {
         println!("Board: http://localhost:{port}");
     }
@@ -36,7 +38,7 @@ pub async fn run(here: &Path, resume: Option<String>) -> Result<()> {
         let server = json!({ "mcpServers": { "showmei": { "command": std::env::current_exe()?, "args": ["--project", project.root, "mcp"], "timeout": 100_000_000 } } });
         claude.args(["--mcp-config", &server.to_string()]);
     }
-    Err(claude.exec()).context("Claude Code did not start. Is \"claude\" installed?")
+    Err(claude.exec()).context("Claude Code did not start")
 }
 
 /// Waits for the board, for as long as the session that started this is there.

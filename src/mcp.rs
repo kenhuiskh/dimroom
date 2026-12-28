@@ -279,7 +279,9 @@ const FIND_THE_WAY: &str = "  Use the explore tool for every flow you add or rep
   A flow is one journey, in the order a user meets its screens. Keep every screen that looks different: each step, dialog, wrong answer, empty and finished state.\n\
   The same flow plays in every size and language, so choose selectors that do not contain words.\n\
   Avoid steps that pay, send messages or delete things. Use \"block\" in showmei.json for addresses a capture must not reach.\n\
-  Give each flow a \"group\": a short name, in the owner's language, for the part of the app it belongs to. The board shows one section for each group.\n";
+  The owner looks at the board, and may not read code. Write every name in the owner's language, as a person would say it: never an id, a file name or a component name.\n\
+  group: the part of the app a flow belongs to. The board shows one section for each.\n\
+  layout: the kind of screen, such as form, list, question or wrong answer. The owner filters by it, so use few kinds, about ten for the whole app, and use the ones below again. It does not say which part or component the screen belongs to.\n";
 
 fn map_brief(project: &Project, order: &Order) -> String {
     let mut s = format!("ORDER {}: BRING THE MAP UP TO DATE\nThe map is .showmei/flows: the journeys the board shows.\n", order.id);
@@ -301,6 +303,12 @@ fn map_brief(project: &Project, order: &Order) -> String {
     }
     if project.flows.is_empty() {
         s += "  nothing yet\n";
+    } else {
+        let kinds = project.kinds();
+        s += &format!("  Kinds of screen (layout): {}\n", kinds.join(", "));
+        if kinds.len() > project::MANY_KINDS {
+            s += "  That is too many to choose from. Merge them in the flow files, and give them plain names.\n";
+        }
     }
     s += &format!("\nWHAT TO DO\n\
   1. Find out what the app has now: its pages, and its journeys. Read the routes and the data they show.\n\
@@ -388,7 +396,7 @@ save: write the flow and photograph it in every size and language. Give id, name
               "steps": { "type": "array", "description": "step: each is one of {\"click\": selector}, {\"fill\": selector, \"value\": text}, {\"press\": key}, {\"waitFor\": selector}", "items": { "type": "object" } },
               "id": { "type": "string", "description": "keep, step, goto: the screen. save: the flow. Lowercase letters, digits and hyphens" },
               "name": { "type": "string", "description": "keep, step, save: the name the owner sees" },
-              "layout": { "type": "string", "description": "keep, step: the kind of screen, such as form or dialog. The same word for screens of one kind" },
+              "layout": { "type": "string", "description": "keep, step: the kind of screen in plain words, such as form or wrong answer. Use few kinds, and the same word each time" },
               "whole": { "type": "boolean", "description": "keep, step: photograph the whole page, for pages people read by scrolling" },
               "group": { "type": "string", "description": "save: the part of the app this flow belongs to" } } } },
         { "name": "finish_order", "description": "Hand an order back to the owner. showmei photographs the screens again and shows old and new side by side.",

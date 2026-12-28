@@ -1,14 +1,14 @@
 //! Lets Claude find its way through the app and saves the way as a flow. The AI looks for the path once;
 //! captures replay it, so they stay fast, free and the same every time.
 use crate::capture::{self, sign_in};
-use crate::project::{Flow, Project, State, Step};
+use crate::project::{Flow, MANY_KINDS, Project, State, Step};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::process::{Child, ChildStdin, ChildStdout};
 
 pub struct Explorer {
     _browser: Child,
@@ -118,6 +118,10 @@ pub async fn answer(open: &mut Option<Explorer>, root: &Path, args: &Value) -> R
             }
             e.guessed.clear();
             let mut said = format!("Saved {}, and photographed {} of {} pictures in every size and language.\n", file.display(), r.taken, r.total);
+            let kinds = project.kinds();
+            if kinds.len() > MANY_KINDS {
+                said += &format!("The board now has {} kinds of screen (layout), too many to choose from: {}. Keep screens again with fewer, plainer ones.\n", kinds.len(), kinds.join(", "));
+            }
             for (key, problem) in r.failed.iter().take(10) {
                 said += &format!("Not reached: {key}: {problem}\n");
             }
@@ -153,7 +157,7 @@ impl Explorer {
         let s = sign_in(project, v, &c.base_url).await?;
         let page = json!({ "baseUrl": c.base_url, "hide": c.hide, "block": c.block, "stepTimeoutMs": c.step_timeout_ms, "size": size, "variant": s, "route": flow.route, "ready": flow.ready });
         let worker = crate::worker::install().await?;
-        let mut browser = Command::new("node").args(["web.mjs", "--explore"]).current_dir(worker).stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true).spawn().context("node did not start")?;
+        let mut browser = crate::node::tool("node").args(["web.mjs", "--explore"]).current_dir(worker).stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true).spawn().context("node did not start")?;
         let input = browser.stdin.take().context("no worker input")?;
         let output = BufReader::new(browser.stdout.take().context("no worker output")?).lines();
         Ok(Self { _browser: browser, input, output, page, flow, known, at: None, steps: vec![], seen: vec![], new: None, guessed: vec![], cut: false })
