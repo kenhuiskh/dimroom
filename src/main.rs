@@ -62,6 +62,9 @@ enum Cmd {
         #[arg(long, default_value_t = 4888)]
         port: u16,
     },
+    /// Open the board in the browser as soon as it is there. `showmei` starts this itself
+    #[command(hide = true)]
+    Open,
     /// List what is installed, where it is and how big it is
     Doctor,
     /// Delete all captures; they can be made again
@@ -91,7 +94,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
     };
     match command {
         Cmd::Setup => worker::setup().await?,
-        Cmd::Init => println!("Added {}. Set baseUrl in showmei.json, then add flows.", project::init(&here)?.display()),
+        Cmd::Init => println!("Added {}. Now run \"showmei\".", project::init(&here)?.display()),
         Cmd::Capture { flows, jobs, url } => {
             let r = capture::run(&Project::find(&here)?, capture::Options { flows, jobs, url }).await?;
             println!("Captured {} of {} screens in {:.1} s ({})", r.taken, r.total, r.took_ms as f64 / 1000.0, home::human(r.bytes));
@@ -107,6 +110,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             let start = std::env::var_os("CLAUDE_PROJECT_DIR").filter(|_| cli.project.is_none()).map_or(here, PathBuf::from);
             mcp::run(Project::find(&start)?, port).await?;
         }
+        Cmd::Open => start::open(&Project::find(&here)?.root).await,
         Cmd::Doctor => doctor(&here).await?,
         Cmd::Clean { all } => clean(all)?,
     }

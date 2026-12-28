@@ -6,7 +6,8 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 pub async fn run(here: &Path, resume: Option<String>) -> Result<()> {
     let here = std::path::absolute(here)?;
@@ -21,6 +22,8 @@ pub async fn run(here: &Path, resume: Option<String>) -> Result<()> {
     if let Some((port, _)) = serve::find(&project.root, 4888).await {
         println!("Board: http://localhost:{port}");
     }
+    // The board only appears with the session, so another process waits for it.
+    let _ = Command::new(std::env::current_exe()?).arg("--project").arg(&project.root).arg("open").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
     let mut claude = Command::new("claude");
     claude.current_dir(&project.root);
     if let Some(id) = resume {
@@ -34,6 +37,19 @@ pub async fn run(here: &Path, resume: Option<String>) -> Result<()> {
         claude.args(["--mcp-config", &server.to_string()]);
     }
     Err(claude.exec()).context("Claude Code did not start. Is \"claude\" installed?")
+}
+
+/// Waits for the board, for as long as the session that started this is there.
+pub async fn open(root: &Path) {
+    let session = std::os::unix::process::parent_id();
+    while std::os::unix::process::parent_id() == session {
+        if let Some((port, true)) = serve::find(root, 4888).await {
+            let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+            let _ = Command::new(program).arg(format!("http://localhost:{port}")).status();
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(400)).await;
+    }
 }
 
 /// The app's own .mcp.json already has showmei.

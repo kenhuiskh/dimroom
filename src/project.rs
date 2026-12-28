@@ -250,10 +250,5 @@ pub fn init(root: &Path) -> Result<PathBuf> {
         walker: None,
     };
     std::fs::write(dir.join("showmei.json"), serde_json::to_string_pretty(&config)? + "\n")?;
-    let home = Flow {
-        id: "home".into(), name: "Home".into(), group: None, route: "/".into(), ready: None, sizes: None, variants: None, whole: None,
-        states: vec![State { id: "home".into(), name: "Home".into(), layout: None, from: None, fresh: None, whole: None, steps: vec![], back: None }],
-    };
-    std::fs::write(dir.join("flows/home.json"), serde_json::to_string_pretty(&home)? + "\n")?;
     Ok(dir)
 }

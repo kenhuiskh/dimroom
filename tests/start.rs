@@ -18,6 +18,10 @@ fn one_command_gets_a_new_app_ready() {
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(bin.join("claude"), "#!/bin/sh\npwd > called\nfor a in \"$@\"; do echo \"$a\" >> called; done\n").unwrap();
     std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    for program in ["open", "xdg-open"] {
+        std::fs::write(bin.join(program), "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(bin.join(program), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let start = |args: &[&str]| {
         assert!(Command::new(BIN).args(args).current_dir(&root).env("PATH", &path).env("SHOWMEI_HOME", &home).status().unwrap().success());
@@ -25,26 +29,36 @@ fn one_command_gets_a_new_app_ready() {
     };
 
     let called = start(&[]);
+    assert_eq!(std::fs::read_dir(root.join(".showmei/flows")).unwrap().count(), 0, "a new app has an empty map");
     assert!(root.join(".showmei/showmei.json").is_file() && !root.join(".mcp.json").exists());
     assert!(called[0].ends_with("start-app"));
     assert_eq!(&called[1..3], ["開工", "--mcp-config"]);
     let server = serde_json::from_str::<Value>(&called[3]).unwrap()["mcpServers"]["showmei"].clone();
     assert_eq!(called.len(), 4, "no tool is allowed in advance");
 
-    // The server it names answers, and explains the first pictures because there are none.
+    // The server it names answers.
     let args: Vec<&str> = server["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
     let mut child = Command::new(server["command"].as_str().unwrap()).args(args).args(["--port", "0"]).env("SHOWMEI_HOME", &home).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     let mut input = child.stdin.take().unwrap();
-    writeln!(input, r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"next_order","arguments":{{}}}}}}"#).unwrap();
+    writeln!(input, r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{}}}}"#).unwrap();
     let mut line = String::new();
     std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
     drop(input);
     child.wait().unwrap();
-    for part in ["NO PICTURES YET", "HOW FLOWS ARE WRITTEN", "start-app"] {
-        assert!(line.contains(part), "{part} is missing in {line}");
-    }
+    assert!(line.contains("\"name\":\"showmei\""), "{line}");
 
     // An app that has showmei in its own .mcp.json is not given it twice.
     std::fs::write(root.join(".mcp.json"), r#"{"mcpServers":{"showmei":{"command":"showmei"}}}"#).unwrap();
     assert_eq!(&start(&["--resume", "abc"])[1..], ["--resume", "abc", "開工"]);
+
+    // The browser opens when the board is there, and not before.
+    assert!(!root.join("opened").exists());
+    for program in ["open", "xdg-open"] {
+        std::fs::write(bin.join(program), format!("#!/bin/sh\necho \"$1\" >> '{}'\n", root.join("opened").display())).unwrap();
+        std::fs::set_permissions(bin.join(program), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::fs::write(bin.join("claude"), format!("#!/bin/sh\necho x > called\n'{BIN}' serve & sleep 3; kill $!\n")).unwrap();
+    start(&[]);
+    let opened = std::fs::read_to_string(root.join("opened")).expect("the browser opened");
+    assert!(opened.starts_with("http://localhost:4") && opened.lines().count() == 1, "{opened}");
 }

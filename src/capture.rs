@@ -106,7 +106,7 @@ pub async fn run(project: &Project, options: Options) -> Result<Report> {
         ensure!(project.flows.iter().any(|f| f.id == *id), "there is no flow \"{id}\"");
     }
     let wanted: Vec<_> = project.flows.iter().filter(|f| options.flows.is_empty() || options.flows.contains(&f.id)).collect();
-    ensure!(!wanted.is_empty(), "the project has no flows in .showmei/flows/");
+    ensure!(!wanted.is_empty(), "the map is empty. Run \"showmei\" and press 開始探索 on the board, or write a flow in .showmei/flows");
     let worker = crate::worker::install().await?;
 
     let mut sessions: HashMap<&str, Session> = HashMap::new();

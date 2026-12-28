@@ -25,7 +25,13 @@ Then, in your app's folder:
 showmei
 ```
 
-That is all. It adds what is missing and opens Claude Code in the same terminal, already told to start work. In a new app Claude first finds how the app runs, writes the steps to its main screens and takes the pictures. The board is at http://localhost:4888. Each app has its own board: when two are open, the second is at 4889. `showmei` prints the address.
+That is all. It adds what is missing, opens Claude Code in the same terminal, already told to start work, and opens the board in your browser. The board says what to do next:
+
+1. **連 Claude**: done, once Claude Code has started.
+2. **畫地圖**: a new app has no map yet. Press 開始探索, and Claude finds how the app runs, walks through its main journeys and photographs every screen. It does not begin before you press, because this uses tokens.
+3. **圈位落單**: open a screen, mark it and say what to change.
+
+The board is at http://localhost:4888. Each app has its own board: when two are open, the second is at 4889. `showmei` prints the address.
 
 Claude Code asks for its own permissions, as always. Allow showmei's `next_order`, `finish_order` and `explore` for good, so you are not asked again.
 

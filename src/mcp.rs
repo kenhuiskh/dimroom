@@ -16,7 +16,7 @@ use tokio::task::AbortHandle;
 
 const INSTRUCTIONS: &str = "showmei is a board with a picture of every screen of this app. Its owner marks screens there and sends you orders. \
 When the owner says 開工, 做單, \"start work\" or similar, call next_order. It stays open, for hours if need be, until an order arrives: that is normal, so do not poll it or call it twice. \
-In a new app it answers at once with how to make the first pictures: do that, then call it again. \
+In a new app it waits too: the board asks the owner first. \
 If it moves to the background, end your turn; the order wakes you. Do the order, call finish_order, then call next_order again, until the owner tells you to stop. \
 The owner is looking at the board, not at this chat: put anything they must know in finish_order's note, in the language they wrote in.";
 
@@ -153,9 +153,6 @@ impl Server {
     }
 
     async fn next(&self, progress: &Value) -> Result<Vec<Value>> {
-        if store::load(&self.project.captures()?).is_none() {
-            return Ok(said(&first_time(&self.project, &self.board())?));
-        }
         let call = self.newest.fetch_add(1, Ordering::SeqCst) + 1;
         self.waiting.store(true, Ordering::SeqCst);
         let _waiting = Waiting(self, call);
@@ -264,18 +261,6 @@ fn said(text: &str) -> Vec<Value> {
     vec![json!({ "type": "text", "text": text })]
 }
 
-/// The answer to next_order while there are no pictures: how to make them.
-fn first_time(project: &Project, board: &str) -> Result<String> {
-    let exe = std::env::current_exe()?;
-    Ok(format!("NO PICTURES YET\nThe board of this app is empty, so there are no orders. Make the first pictures. Tell the owner in one line, in their language, what you are doing.\n\
-  1. Find out how this app is started and at which address. Start it if it is not running, and set baseUrl in {root}/.showmei/showmei.json. Keep \"name\" as it is.\n\
-  2. If screens need a sign-in, set \"session\" with a test account the project already has. Never use a real account, and never write a password into .showmei. If there is no test account, ask the owner here.\n\
-  3. If only the starter flow is there, add the three to five most important journeys, and the main pages:\n{walker}{FIND_THE_WAY}     Delete the starter flow if another one shows the same page.\n\
-  4. If flows are already there, keep them and run: \"{exe}\" --project \"{root}\" capture\n     Repair what fails.\n\
-  5. Tell the owner the board is ready at {board} and which journeys are not on it yet. Then call next_order again.\n\
-Do not change the app itself, and do not commit.\n\nHOW FLOWS ARE WRITTEN\n\n{format}", walker = walker(project), root = project.root.display(), exe = exe.display(), format = include_str!("../docs/format.md")))
-}
-
 /// Walking is long and simple work, so a cheaper model does it, away from this session's own memory.
 fn walker(project: &Project) -> String {
     let model = match project.config.walker.as_deref() {
@@ -302,17 +287,31 @@ fn map_brief(project: &Project, order: &Order) -> String {
         s += &format!("  {}: {}\n", if n.who == "you" { "owner" } else { "you" }, n.text);
     }
     let shots = project.captures().ok().and_then(|c| store::load(&c)).map(|m| m.shots).unwrap_or_default();
+    if project.flows.is_empty() {
+        s += &format!("\nTHIS IS THE FIRST MAP\n\
+  Find out how this app is started and at which address. Start it if it is not running, and set baseUrl in {0}/.showmei/showmei.json. Keep \"name\" as it is.\n\
+  If screens need a sign-in, set \"session\" with a test account the project already has. Never use a real account, and never write a password into .showmei. If there is no test account, map what can be seen without one, and ask in your note.\n\
+  Unless the owner asks for more, begin with the three to five most important journeys and the main pages.\n\
+  The fields of showmei.json are explained below, under HOW IT IS WRITTEN.\n", project.root.display());
+    }
     s += "\nON THE MAP NOW\n";
     for f in &project.flows {
         let bad = shots.iter().filter(|(k, x)| x.problem.is_some() && k.split('/').next() == Some(&f.id)).count();
         s += &format!("  {} \"{}\", group {}, {}, {} screens{}\n", f.id, f.name, f.group.as_deref().unwrap_or("none"), f.route, f.states.len(), if bad > 0 { format!(", {bad} pictures NOT REACHED") } else { String::new() });
     }
-    s + &format!("\nWHAT TO DO\n\
+    if project.flows.is_empty() {
+        s += "  nothing yet\n";
+    }
+    s += &format!("\nWHAT TO DO\n\
   1. Find out what the app has now: its pages, and its journeys. Read the routes and the data they show.\n\
   2. Compare that with the map. Add what is missing, repair what is not reached, and delete the file of a flow whose page is gone.\n\
   3. If the app has many items of one kind, such as lessons or products, and the owner did not ask for all of them, add only the ones that look or work differently. Say in your note which you left out.\n\nWHO WALKS\n{}\nRULES\n{FIND_THE_WAY}  \
   Change only files in {}/.showmei. Do not change the app, and do not commit.\n  The app must be running at {}; start it if it is not.\n  \
-  Then call finish_order with a short note: what you added, repaired and took off. If you need a decision first, call it with your question.", walker(project), project.root.display(), project.config.base_url)
+  Then call finish_order with a short note: what you added, repaired and took off. If you need a decision first, call it with your question.", walker(project), project.root.display(), project.config.base_url);
+    if project.flows.is_empty() {
+        s += &format!("\n\nHOW IT IS WRITTEN\n\n{}", include_str!("../docs/format.md").split("## Worker protocol").next().unwrap_or_default());
+    }
+    s
 }
 
 fn brief(project: &Project, order: &Order, desk: &Desk) -> String {
