@@ -178,9 +178,14 @@ async function play(browser, { flow, variant, size }) {
     cdp = await context.newCDPSession(page);
   };
 
+  // Waits that showmei added itself. One for something that only another size or language has is dropped, not a failure.
+  const guess = (s) => "waitFor" in s && job.guessed?.includes(s.waitFor), gone = new Set();
   const run = async (steps, what) => {
     for (const [i, s] of (steps ?? []).entries()) try {
-      await step(page, s);
+      if (guess(s)) {
+        if (gone.has(s.waitFor)) continue;
+        await page.waitForSelector(s.waitFor, { timeout: Math.min(3000, job.stepTimeoutMs) }).catch(() => { gone.add(s.waitFor); emit({ event: "drop", selector: s.waitFor }); });
+      } else await step(page, s);
     } catch (e) { throw new Error(`${what} ${i + 1} of ${steps.length} ${JSON.stringify(s)}: ${short(e)}`); }
   };
   const reach = async (s) => {

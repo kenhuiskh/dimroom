@@ -25,6 +25,8 @@ pub struct Explorer {
     seen: Vec<String>,
     /// Something that the last steps brought onto the page.
     new: Option<String>,
+    /// Waits added since the last save. Another size or language may not have them.
+    guessed: Vec<String>,
     /// A question was cut off before its answer, so the next line would be the wrong one.
     cut: bool,
 }
@@ -104,11 +106,17 @@ pub async fn answer(open: &mut Option<Explorer>, root: &Path, args: &Value) -> R
             ensure!(e.known || !project.flows.iter().any(|f| f.id == id), "there is already a flow \"{id}\". Choose another id, or open that flow");
             let file = project.flows_dir().join(format!("{id}.json"));
             let project = project.with(e.flow.clone())?;
-            let temp = file.with_extension("new");
-            std::fs::write(&temp, serde_json::to_string_pretty(&e.flow)? + "\n")?;
-            std::fs::rename(temp, &file)?;
+            write(&file, &e.flow)?;
             e.known = true;
-            let r = capture::run(&project, capture::Options { flows: vec![id.clone()], jobs: capture::jobs(), url: None }).await.context("saved, but not photographed")?;
+            let r = capture::run(&project, capture::Options { flows: vec![id.clone()], jobs: capture::jobs(), guessed: e.guessed.clone(), ..Default::default() }).await.context("saved, but not photographed")?;
+            if !r.dropped.is_empty() {
+                // The pictures are already right: the capture went on without these waits.
+                for s in &mut e.flow.states {
+                    s.steps.retain(|x| !matches!(x, Step::WaitFor { wait_for } if r.dropped.contains(wait_for)));
+                }
+                write(&file, &e.flow)?;
+            }
+            e.guessed.clear();
             let mut said = format!("Saved {}, and photographed {} of {} pictures in every size and language.\n", file.display(), r.taken, r.total);
             for (key, problem) in r.failed.iter().take(10) {
                 said += &format!("Not reached: {key}: {problem}\n");
@@ -120,6 +128,12 @@ pub async fn answer(open: &mut Option<Explorer>, root: &Path, args: &Value) -> R
         }
         other => bail!("explore cannot \"{other}\""),
     }
+}
+
+fn write(file: &Path, flow: &Flow) -> Result<()> {
+    let temp = file.with_extension("new");
+    std::fs::write(&temp, serde_json::to_string_pretty(flow)? + "\n")?;
+    Ok(std::fs::rename(temp, file)?)
 }
 
 impl Explorer {
@@ -142,7 +156,7 @@ impl Explorer {
         let mut browser = Command::new("node").args(["web.mjs", "--explore"]).current_dir(worker).stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true).spawn().context("node did not start")?;
         let input = browser.stdin.take().context("no worker input")?;
         let output = BufReader::new(browser.stdout.take().context("no worker output")?).lines();
-        Ok(Self { _browser: browser, input, output, page, flow, known, at: None, steps: vec![], seen: vec![], new: None, cut: false })
+        Ok(Self { _browser: browser, input, output, page, flow, known, at: None, steps: vec![], seen: vec![], new: None, guessed: vec![], cut: false })
     }
 
     async fn ask(&mut self, question: Value) -> Result<View> {
@@ -159,6 +173,7 @@ impl Explorer {
         ensure!(self.at.as_deref() != Some(id), "you are already at \"{id}\". Do a step first, or give this screen another id");
         let mut steps = std::mem::take(&mut self.steps);
         if !steps.is_empty() && !matches!(steps.last(), Some(Step::WaitFor { .. })) && let Some(wait_for) = self.new.take() {
+            self.guessed.push(wait_for.clone());
             steps.push(Step::WaitFor { wait_for });
         }
         let state = State { id: id.into(), name: name.into(), layout: layout.map(Into::into), from: self.at.clone(), fresh: None, whole, steps, back: None };

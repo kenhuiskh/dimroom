@@ -31,14 +31,14 @@ fn a_way_is_found_saved_and_put_back() {
     }
     std::fs::create_dir_all(root.join(".showmei/flows")).unwrap();
     // The next step appears late, so a capture that does not wait would photograph the page too early.
-    let page = r#"<!doctype html><button id="go">開始</button><script>go.onclick = () => { go.remove(); setTimeout(() => { document.body.innerHTML = '<h1 data-testid="ask">Question</h1><button data-testid="answer">A</button><button data-testid="answer">B</button>'; document.querySelectorAll("button")[1].onclick = () => document.body.innerHTML = '<p id="done">Right</p>'; }, 600); };</script>"#;
+    let page = r#"<!doctype html><button id="go">開始</button><script>go.onclick = () => { go.remove(); setTimeout(() => { document.body.innerHTML = '<h1 data-testid="ask">Question</h1><button data-testid="answer">A</button><button data-testid="answer">B</button>'; document.querySelectorAll("button")[1].onclick = () => document.body.innerHTML = '<style>@media(min-width:600px){#small{display:none}}</style><button id="small">More</button><p id="done">Right</p>'; }, 600); };</script>"#;
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || for stream in listener.incoming() {
         let mut stream = stream.unwrap();
         std::thread::spawn(move || { let _ = stream.read(&mut [0; 8192]); let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len()); });
     });
-    std::fs::write(root.join(".showmei/showmei.json"), json!({ "name": "e", "baseUrl": url, "stepTimeoutMs": 1500, "sizes": [{ "id": "s", "name": "S", "width": 320, "height": 480, "scale": 1 }], "variants": [{ "id": "a", "name": "A" }] }).to_string()).unwrap();
+    std::fs::write(root.join(".showmei/showmei.json"), json!({ "name": "e", "baseUrl": url, "stepTimeoutMs": 1500, "sizes": [{ "id": "s", "name": "S", "width": 320, "height": 480, "scale": 1 }, { "id": "wide", "name": "Wide", "width": 900, "height": 600, "scale": 1 }], "variants": [{ "id": "a", "name": "A" }] }).to_string()).unwrap();
     let old = r#"{ "id": "old", "name": "Old", "route": "/", "states": [{ "id": "home", "name": "Home" }] }"#;
     std::fs::write(root.join(".showmei/flows/old.json"), old).unwrap();
     for command in ["setup", "capture"] {
@@ -73,8 +73,11 @@ fn a_way_is_found_saved_and_put_back() {
     assert!(text.contains(r##"{"click":"#go"},{"waitFor":"[data-testid=\"ask\"]"}"##), "the failed step is left out, and a wait is added: {text}");
     assert!(s.explore(json!({ "do": "step", "id": "right", "name": "Right", "steps": [{ "click": "[data-testid=\"answer\"] >> nth=1" }] })).contains("Kept \"right\" after \"question\""));
     assert!(s.explore(json!({ "do": "save", "id": "old", "name": "X" })).contains("already a flow"));
+    // The wait added after the last step is for a button that only the small window has.
     let text = s.explore(json!({ "do": "save", "id": "quiz", "name": "Quiz", "group": "Play" }));
-    assert!(text.contains("photographed 3 of 3"), "{text}");
+    assert!(text.contains("photographed 6 of 6"), "{text}");
+    let saved = std::fs::read_to_string(root.join(".showmei/flows/quiz.json")).unwrap();
+    assert!(!saved.contains("#small") && saved.contains("ask"), "{saved}");
 
     // An existing flow opens at a kept screen, and a broken way leaves off where it broke.
     assert!(s.explore(json!({ "do": "open", "flow": "quiz" })).contains("#go"));
@@ -87,7 +90,7 @@ fn a_way_is_found_saved_and_put_back() {
     assert!(text.contains("broken") && text.contains("after \"question\""), "{text}");
     s.explore(json!({ "do": "step", "steps": [{ "click": "[data-testid=\"answer\"] >> nth=1" }] }));
     s.explore(json!({ "do": "keep", "id": "right", "name": "Right" }));
-    assert!(s.explore(json!({ "do": "save" })).contains("photographed 3 of 3"));
+    assert!(s.explore(json!({ "do": "save" })).contains("photographed 6 of 6"));
     assert!(std::fs::read_to_string(&file).unwrap().contains("nth=1"));
 
     std::fs::remove_file(root.join(".showmei/flows/old.json")).unwrap();

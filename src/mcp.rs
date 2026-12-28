@@ -207,7 +207,7 @@ impl Server {
             "flow" => vec![order.target.flow.clone()],
             other => bail!("check must be flow, all or none, not \"{other}\""),
         };
-        let report = capture::run(&project, capture::Options { flows: flows.clone(), jobs: capture::jobs(), url: None }).await.context("the order is not finished yet, because the screens could not be photographed")?;
+        let report = capture::run(&project, capture::Options { flows: flows.clone(), jobs: capture::jobs(), ..Default::default() }).await.context("the order is not finished yet, because the screens could not be photographed")?;
         let captures = project.captures()?;
         let desk = self.desk.clone();
         let changes = tokio::task::spawn_blocking(move || {
@@ -241,7 +241,7 @@ impl Server {
         let screens = |p: &Project| p.flows.iter().flat_map(|f| f.states.iter().map(|s| format!("{}/{}", f.id, s.id))).collect::<BTreeSet<_>>();
         let new: Vec<String> = project.flows.iter().filter(|f| f.states.iter().any(|s| !project.sizes_of(f).all(|z| project.variants_of(f).all(|v| have.contains_key(&format!("{}/{}/{}/{}", f.id, s.id, v.id, z.id)))))).map(|f| f.id.clone()).collect();
         if !new.is_empty() {
-            capture::run(project, capture::Options { flows: new, jobs: capture::jobs(), url: None }).await.context("the order is not finished yet, because the screens could not be photographed")?;
+            capture::run(project, capture::Options { flows: new, jobs: capture::jobs(), ..Default::default() }).await.context("the order is not finished yet, because the screens could not be photographed")?;
         }
         let now = screens(project);
         let old = screens(&Project { root: project.root.clone(), config: project.config.clone(), flows: project::flows(&self.desk.before(order.id).join("flows"))? });

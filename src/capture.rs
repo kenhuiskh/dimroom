@@ -15,6 +15,8 @@ pub struct Options {
     pub flows: Vec<String>,
     pub jobs: usize,
     pub url: Option<String>,
+    /// Selectors of waits that showmei guessed. Those that do not hold everywhere come back in the report.
+    pub guessed: Vec<String>,
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Serialize)]
@@ -46,6 +48,7 @@ struct Event {
     #[serde(default)]
     below: bool,
     problem: Option<String>,
+    selector: Option<String>,
     #[serde(default)]
     bytes: u64,
 }
@@ -88,6 +91,7 @@ pub struct Report {
     pub bytes: u64,
     /// Key and problem of each state that could not be captured.
     pub failed: Vec<(String, String)>,
+    pub dropped: Vec<String>,
 }
 
 /// How many flows to play at once, unless the owner says otherwise.
@@ -131,10 +135,10 @@ pub async fn run(project: &Project, options: Options) -> Result<Report> {
     let dir = captures.join(&run);
     std::fs::create_dir_all(&dir)?;
     let commit = commit(project).await;
-    let job = serde_json::json!({ "baseUrl": url, "outDir": dir, "jobs": options.jobs.max(1), "stepTimeoutMs": project.config.step_timeout_ms, "hide": project.config.hide, "block": project.config.block, "plays": plays });
+    let job = serde_json::json!({ "baseUrl": url, "outDir": dir, "jobs": options.jobs.max(1), "stepTimeoutMs": project.config.step_timeout_ms, "hide": project.config.hide, "block": project.config.block, "guessed": options.guessed, "plays": plays });
 
     let result = drive(&worker, &job, total, now.as_secs(), commit).await;
-    let (shots, bytes) = match result {
+    let (shots, bytes, dropped) = match result {
         Ok(done) => done,
         Err(e) => {
             // The last good capture stays; only this unfinished one goes.
@@ -162,16 +166,16 @@ pub async fn run(project: &Project, options: Options) -> Result<Report> {
     let took_ms = started.elapsed().as_millis() as u64;
     store::publish(&captures, &Manifest { run, finished: now.as_secs() + took_ms / 1000, took_ms, shots: all })?;
 
-    Ok(Report { taken, total, took_ms, bytes, failed })
+    Ok(Report { taken, total, took_ms, bytes, failed, dropped })
 }
 
-async fn drive(worker: &std::path::Path, job: &serde_json::Value, total: usize, at: u64, commit: Option<String>) -> Result<(BTreeMap<String, Shot>, u64)> {
+async fn drive(worker: &std::path::Path, job: &serde_json::Value, total: usize, at: u64, commit: Option<String>) -> Result<(BTreeMap<String, Shot>, u64, Vec<String>)> {
     let mut child = Command::new("node").arg("web.mjs").current_dir(worker).stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true).spawn().context("node did not start")?;
     let mut stdin = child.stdin.take().context("no worker input")?;
     stdin.write_all(&serde_json::to_vec(job)?).await?;
     drop(stdin);
     let mut lines = BufReader::new(child.stdout.take().context("no worker output")?).lines();
-    let (mut shots, mut bytes, mut done) = (BTreeMap::new(), 0, false);
+    let (mut shots, mut bytes, mut dropped, mut done) = (BTreeMap::new(), 0, vec![], false);
     let live = std::io::stdout().is_terminal();
     while let Some(line) = lines.next_line().await? {
         let e: Event = serde_json::from_str(&line).with_context(|| format!("the web worker said something unexpected: {line}"))?;
@@ -184,6 +188,7 @@ async fn drive(worker: &std::path::Path, job: &serde_json::Value, total: usize, 
                     std::io::stdout().flush()?;
                 }
             }
+            "drop" => dropped.extend(e.selector),
             "fatal" => bail!(e.problem.unwrap_or_default()),
             _ => done = true,
         }
@@ -192,7 +197,7 @@ async fn drive(worker: &std::path::Path, job: &serde_json::Value, total: usize, 
         print!("\r");
     }
     ensure!(child.wait().await?.success() && done, "the web worker stopped early");
-    Ok((shots, bytes))
+    Ok((shots, bytes, dropped))
 }
 
 #[cfg(test)]

@@ -96,7 +96,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Setup => worker::setup().await?,
         Cmd::Init => println!("Added {}. Now run \"showmei\".", project::init(&here)?.display()),
         Cmd::Capture { flows, jobs, url } => {
-            let r = capture::run(&Project::find(&here)?, capture::Options { flows, jobs, url }).await?;
+            let r = capture::run(&Project::find(&here)?, capture::Options { flows, jobs, url, ..Default::default() }).await?;
             println!("Captured {} of {} screens in {:.1} s ({})", r.taken, r.total, r.took_ms as f64 / 1000.0, home::human(r.bytes));
             for (key, problem) in &r.failed {
                 println!("  {key}: {problem}");

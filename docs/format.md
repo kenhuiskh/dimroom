@@ -54,12 +54,13 @@ Claude writes these files with the `explore` tool of `showmei mcp`, which saves 
 
 The core starts the worker, writes one JSON job to its standard input, and reads one JSON event per line from its output.
 
-Job: `baseUrl`, `outDir`, `jobs` (flows at once), `stepTimeoutMs`, `hide`, `block`, and `plays`. Each play is one `flow`, `size` and `variant` (with its `cookies` and `localStorage`).
+Job: `baseUrl`, `outDir`, `jobs` (flows at once), `stepTimeoutMs`, `hide`, `block`, `guessed`, and `plays`. Each play is one `flow`, `size` and `variant` (with its `cookies` and `localStorage`).
 
 | Event | Fields |
 |---|---|
 | `shot` | `flow`, `state`, `variant`, `size`, `file` (WebP, relative to `outDir`), `height` (CSS pixels, only for a whole page longer than the window), `below` (`true` when the page goes on below the picture), `bytes`, `ms` |
 | `failed` | `flow`, `state`, `variant`, `size`, `problem` |
+| `drop` | `selector`: a wait from the job's `guessed` list that does not hold in this size or language |
 | `fatal` | `problem`. Nothing is saved, and the last capture stays |
 | `done` | none |
 
