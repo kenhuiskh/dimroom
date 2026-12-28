@@ -125,7 +125,7 @@ const opened = () => data.orders.filter((o) => OPEN.includes(o.status));
 const live = (id) => data.sessions.some((s) => s.id === id);
 const say = (text) => { $("#toast").textContent = text; clearTimeout(say.t); say.t = setTimeout(() => ($("#toast").textContent = ""), 3200); };
 const copy = (text) => navigator.clipboard.writeText(text).then(() => say("已複製"), () => say("瀏覽器唔畀複製，請自己揀字"));
-const command = (rest) => `cd '${data.root.replaceAll("'", "'\\''")}' && claude ${rest}`;
+const command = (rest = "") => `cd '${data.root.replaceAll("'", "'\\''")}' && ${data.start}${rest}`;
 
 async function act(body, done) {
   try {
@@ -332,9 +332,9 @@ function card(o, inList) {
     n.append(el("div", { className: "row" }, btn("收貨", () => { look = null; act({ do: "accept", id: o.id }, "收咗貨"); }, "go"), o.commits.length > 0 && !o.undo && btn("還原", () => { look = null; act({ do: "undo", id: o.id }, "叫咗 Claude 還原"); })), again,
       el("div", { className: "row" }, btn("再改", async () => { if (!again.value.trim()) return again.focus(); if (await act({ do: "redo", id: o.id, text: again.value }, "交返畀同一個 Claude")) { delete replies[o.id]; look = null; draw(); } })));
   }
-  if (lost) n.append(el("p", { className: "quiet", textContent: "呢張單跟開嘅 Claude session 閂咗。開返佢：" }), cmd(command(`--resume ${o.session} "開工"`)));
+  if (lost) n.append(el("p", { className: "quiet", textContent: "呢張單跟開嘅 Claude session 閂咗。開返佢：" }), cmd(command(` --resume ${o.session}`)));
   // The list already says this once at its top.
-  if (o.status === "sent" && !lost && !data.sessions.length && !inList) n.append(el("p", { className: "quiet", textContent: "未有 Claude 連住，所以未有人接。開個新 terminal，貼呢句：" }), cmd(command('"開工"')));
+  if (o.status === "sent" && !lost && !data.sessions.length && !inList) n.append(el("p", { className: "quiet", textContent: "未有 Claude 連住，所以未有人接。開個新 terminal，貼呢句：" }), cmd(command()));
   else if (o.status === "sent" && !lost && data.sessions.length && !data.sessions.some((s) => s.waiting) && !data.orders.some((x) => x.status === "working")) n.append(el("p", { className: "quiet", textContent: "Claude 連住咗，但未等單。去佢個 terminal 講「開工」。" }));
   const row = el("div", { className: "row" }, inList && !look && btn("去呢個畫面", () => { $("#list").hidden = true; ui.size = t.size; go(t.flow, t.state); }),
     o.status === "draft" && btn("交畀 Claude", () => send(o.id), "go"), lost && btn("畀第二個 session 做", () => act({ do: "send", id: o.id, session: null })),
@@ -356,7 +356,7 @@ function drawCards() {
 function who() {
   const { sessions } = data, waiting = sessions.filter((s) => s.waiting), box = el("div", { id: "who" });
   if (!live(ui.session)) ui.session = null;
-  if (!sessions.length) box.append(el("b", { className: "dot", textContent: "未有 Claude 連住" }), el("p", { className: "quiet", textContent: "喺 terminal 貼呢句，之後留喺呢版就得：" }), cmd(command('"開工"')));
+  if (!sessions.length) box.append(el("b", { className: "dot", textContent: "未有 Claude 連住" }), el("p", { className: "quiet", textContent: "喺 terminal 貼呢句，之後留喺呢版就得：" }), cmd(command()));
   for (const s of sessions) {
     const busy = data.orders.find((o) => o.status === "working" && o.session === s.id);
     box.append(el("b", { className: "dot" + (s.waiting || busy ? " on" : ""), textContent: `Claude ${s.id.slice(0, 8)} · ${busy ? `做緊 #${busy.id}` : s.waiting ? "等緊單" : "連住，但未等單：同佢講「開工」"}` }));

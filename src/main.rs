@@ -4,6 +4,7 @@ mod mcp;
 mod orders;
 mod project;
 mod serve;
+mod start;
 mod store;
 mod worker;
 
@@ -14,14 +15,19 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 /// See every screen of your app on one board. AI 話搞掂？Show 未先？
+///
+/// Run it alone in your app's folder to begin: it sets up what is missing and opens Claude Code, ready for orders.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
     /// The app's folder [default: this folder or the nearest one above with .showmei/]
     #[arg(long, global = true)]
     project: Option<PathBuf>,
+    /// Open this Claude Code session again, in place of a new one
+    #[arg(long, value_name = "SESSION")]
+    resume: Option<String>,
     #[command(subcommand)]
-    command: Cmd,
+    command: Option<Cmd>,
 }
 
 #[derive(Subcommand)]
@@ -76,7 +82,11 @@ async fn main() -> ExitCode {
 
 async fn run(cli: Cli) -> Result<ExitCode> {
     let here = cli.project.clone().unwrap_or_else(|| PathBuf::from("."));
-    match cli.command {
+    let Some(command) = cli.command else {
+        start::run(&here, cli.resume).await?;
+        return Ok(ExitCode::SUCCESS);
+    };
+    match command {
         Cmd::Setup => worker::setup().await?,
         Cmd::Init => println!("Added {}. Set baseUrl in showmei.json, then add flows.", project::init(&here)?.display()),
         Cmd::Capture { flows, jobs, url } => {

@@ -15,6 +15,7 @@ use tokio::task::AbortHandle;
 
 const INSTRUCTIONS: &str = "showmei is a board with a picture of every screen of this app. Its owner marks screens there and sends you orders. \
 When the owner says 開工, 做單, \"start work\" or similar, call next_order. It stays open, for hours if need be, until an order arrives: that is normal, so do not poll it or call it twice. \
+In a new app it answers at once with how to make the first pictures: do that, then call it again. \
 If it moves to the background, end your turn; the order wakes you. Do the order, call finish_order, then call next_order again, until the owner tells you to stop. \
 The owner is looking at the board, not at this chat: put anything they must know in finish_order's note, in the language they wrote in.";
 
@@ -136,6 +137,9 @@ impl Server {
     }
 
     async fn next(&self, progress: &Value) -> Result<Vec<Value>> {
+        if store::load(&self.project.captures()?).is_none() {
+            return Ok(said(&first_time(&self.project)?));
+        }
         let call = self.newest.fetch_add(1, Ordering::SeqCst) + 1;
         self.waiting.store(true, Ordering::SeqCst);
         let _waiting = Waiting(self, call);
@@ -157,7 +161,11 @@ impl Server {
 
     fn describe(&self, order: &Order) -> Vec<Value> {
         use base64::Engine;
-        let text = brief(&self.project, order, &self.desk);
+        // The address and flows may have changed since this session started.
+        let text = match Project::open(&self.project.root) {
+            Ok(now) => brief(&now, order, &self.desk),
+            Err(_) => brief(&self.project, order, &self.desk),
+        };
         let mut content = vec![json!({ "type": "text", "text": text })];
         if let Ok(bytes) = std::fs::read(self.desk.marked(order.id)) {
             content.push(json!({ "type": "image", "mimeType": "image/jpeg", "data": base64::engine::general_purpose::STANDARD.encode(bytes) }));
@@ -210,6 +218,19 @@ impl Server {
 
 fn said(text: &str) -> Vec<Value> {
     vec![json!({ "type": "text", "text": text })]
+}
+
+/// The answer to next_order while there are no pictures: how to make them.
+fn first_time(project: &Project) -> Result<String> {
+    let exe = std::env::current_exe()?;
+    Ok(format!("NO PICTURES YET\nThe board of this app is empty, so there are no orders. Make the first pictures. Tell the owner in one line, in their language, what you are doing.\n\
+  1. Find out how this app is started and at which address. Start it if it is not running, and set baseUrl in {root}/.showmei/showmei.json. Keep \"name\" as it is.\n\
+  2. If screens need a sign-in, set \"session\" with a test account the project already has. Never use a real account, and never write a password into .showmei. If there is no test account, ask the owner here.\n\
+  3. If only the starter flow is there, write flows in {root}/.showmei/flows for the main journeys, with every step a user can reach. Read the app's code for routes and selectors. Begin with the three to five most important journeys. If flows are already there, keep them.\n\
+  4. Avoid steps that pay, send messages or delete things. Use \"block\" for addresses a capture must not reach.\n\
+  5. Run: \"{exe}\" --project \"{root}\" capture\n     Repair the flows until nothing fails.\n\
+  6. Tell the owner the board is ready at http://localhost:4888 and which journeys are not on it yet. Then call next_order again.\n\
+Do not change the app itself, and do not commit.\n\nHOW FLOWS ARE WRITTEN\n\n{format}", root = project.root.display(), exe = exe.display(), format = include_str!("../docs/format.md")))
 }
 
 fn brief(project: &Project, order: &Order, desk: &Desk) -> String {

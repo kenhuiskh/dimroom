@@ -1,0 +1,50 @@
+//! `showmei` on its own: gets everything ready, then becomes the owner's Claude Code session in this terminal.
+//! Claude Code still asks for every permission itself. Nothing here allows a tool in advance.
+use crate::project::{self, Project};
+use crate::worker;
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub async fn run(here: &Path, resume: Option<String>) -> Result<()> {
+    let here = std::path::absolute(here)?;
+    if !here.ancestors().any(|d| d.join(".showmei/showmei.json").is_file()) {
+        ensure!(std::env::home_dir().is_none_or(|h| h != here), "this is your home folder. Go to your app's folder first");
+        println!("Added {}", project::init(&here)?.display());
+    }
+    let project = Project::find(&here)?;
+    if !worker::installed()? {
+        worker::setup().await?;
+    }
+    println!("Board: http://localhost:4888");
+    let mut claude = Command::new("claude");
+    claude.current_dir(&project.root);
+    if let Some(id) = resume {
+        claude.args(["--resume", &id]);
+    }
+    // The words come first: --mcp-config takes every plain argument after it.
+    claude.arg("開工");
+    if !connected(&project.root) {
+        // Given for this session only, so the app needs no .mcp.json. The timeout lets Claude wait for hours.
+        let server = json!({ "mcpServers": { "showmei": { "command": std::env::current_exe()?, "args": ["--project", project.root, "mcp"], "timeout": 100_000_000 } } });
+        claude.args(["--mcp-config", &server.to_string()]);
+    }
+    Err(claude.exec()).context("Claude Code did not start. Is \"claude\" installed?")
+}
+
+/// The app's own .mcp.json already has showmei.
+fn connected(root: &Path) -> bool {
+    std::fs::read(root.join(".mcp.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).is_some_and(|v| v["mcpServers"]["showmei"].is_object())
+}
+
+/// What to type in a terminal to start showmei: its name, or its path when it is not installed.
+pub fn command() -> String {
+    let on_path = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("showmei").is_file()));
+    if on_path {
+        return "showmei".into();
+    }
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("showmei"));
+    format!("'{}'", exe.display().to_string().replace('\'', r"'\''"))
+}

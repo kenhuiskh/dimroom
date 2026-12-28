@@ -29,7 +29,7 @@ async fn board(State(root): State<Root>) -> Response {
     let answer = Project::open(&root).and_then(|p| {
         let captures = p.captures()?;
         let desk = Desk::open(&p)?;
-        Ok(serde_json::json!({ "config": public(&p), "root": p.root, "flows": p.flows, "capture": store::load(&captures), "orders": desk.list()?, "sessions": desk.sessions() }))
+        Ok(serde_json::json!({ "config": public(&p), "root": p.root, "start": crate::start::command(), "flows": p.flows, "capture": store::load(&captures), "orders": desk.list()?, "sessions": desk.sessions() }))
     });
     match answer {
         Ok(json) => ([(header::CACHE_CONTROL, "no-store")], Json(json)).into_response(),

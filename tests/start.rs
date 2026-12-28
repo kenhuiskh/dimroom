@@ -1,0 +1,50 @@
+//! `showmei` alone, with a stand-in for Claude Code that only writes down how it was called.
+use serde_json::Value;
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+const BIN: &str = env!("CARGO_BIN_EXE_showmei");
+
+#[test]
+fn one_command_gets_a_new_app_ready() {
+    let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let (root, home, bin) = (tmp.join("start-app"), tmp.join("start-home"), tmp.join("start-bin"));
+    for dir in [&root, &bin, &home.join("captures"), &home.join("orders")] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("claude"), "#!/bin/sh\npwd > called\nfor a in \"$@\"; do echo \"$a\" >> called; done\n").unwrap();
+    std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let start = |args: &[&str]| {
+        assert!(Command::new(BIN).args(args).current_dir(&root).env("PATH", &path).env("SHOWMEI_HOME", &home).status().unwrap().success());
+        std::fs::read_to_string(root.join("called")).unwrap().lines().map(String::from).collect::<Vec<_>>()
+    };
+
+    let called = start(&[]);
+    assert!(root.join(".showmei/showmei.json").is_file() && !root.join(".mcp.json").exists());
+    assert!(called[0].ends_with("start-app"));
+    assert_eq!(&called[1..3], ["開工", "--mcp-config"]);
+    let server = serde_json::from_str::<Value>(&called[3]).unwrap()["mcpServers"]["showmei"].clone();
+    assert_eq!(called.len(), 4, "no tool is allowed in advance");
+
+    // The server it names answers, and explains the first pictures because there are none.
+    let args: Vec<&str> = server["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
+    let mut child = Command::new(server["command"].as_str().unwrap()).args(args).args(["--port", "0"]).env("SHOWMEI_HOME", &home).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut input = child.stdin.take().unwrap();
+    writeln!(input, r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"next_order","arguments":{{}}}}}}"#).unwrap();
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
+    drop(input);
+    child.wait().unwrap();
+    for part in ["NO PICTURES YET", "HOW FLOWS ARE WRITTEN", "start-app"] {
+        assert!(line.contains(part), "{part} is missing in {line}");
+    }
+
+    // An app that has showmei in its own .mcp.json is not given it twice.
+    std::fs::write(root.join(".mcp.json"), r#"{"mcpServers":{"showmei":{"command":"showmei"}}}"#).unwrap();
+    assert_eq!(&start(&["--resume", "abc"])[1..], ["--resume", "abc", "開工"]);
+}

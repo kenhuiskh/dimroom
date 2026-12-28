@@ -133,7 +133,7 @@ impl Project {
         let start = std::path::absolute(start)?;
         match start.ancestors().find(|d| d.join(".showmei/showmei.json").is_file()) {
             Some(root) => Self::open(root),
-            None => bail!("no .showmei/showmei.json in {} or above it. Run \"showmei init\" in your app's folder", start.display()),
+            None => bail!("no .showmei/showmei.json in {} or above it. Run \"showmei\" in your app's folder", start.display()),
         }
     }
 
