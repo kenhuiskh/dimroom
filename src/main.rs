@@ -67,7 +67,10 @@ enum Cmd {
     },
     /// Open the board in the browser as soon as it is there. `showmei` starts this itself
     #[command(hide = true)]
-    Open,
+    Open {
+        #[arg(long)]
+        session: u32,
+    },
     /// List what is installed, where it is and how big it is
     Doctor,
     /// Delete all captures; they can be made again
@@ -113,7 +116,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             let start = std::env::var_os("CLAUDE_PROJECT_DIR").filter(|_| cli.project.is_none()).map_or(here, PathBuf::from);
             mcp::run(Project::find(&start)?, port).await?;
         }
-        Cmd::Open => start::open(&Project::find(&here)?.root).await,
+        Cmd::Open { session } => start::open(&Project::find(&here)?.root, session).await,
         Cmd::Doctor => doctor(&here).await?,
         Cmd::Clean { all } => clean(all)?,
     }

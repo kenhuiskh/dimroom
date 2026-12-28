@@ -25,7 +25,7 @@ pub async fn run(here: &Path, resume: Option<String>) -> Result<()> {
         println!("Board: http://localhost:{port}");
     }
     // The board only appears with the session, so another process waits for it.
-    let _ = Command::new(std::env::current_exe()?).arg("--project").arg(&project.root).arg("open").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    let _ = Command::new(std::env::current_exe()?).arg("--project").arg(&project.root).args(["open", "--session", &std::process::id().to_string()]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
     let mut claude = Command::new("claude");
     claude.current_dir(&project.root);
     if let Some(id) = resume {
@@ -42,8 +42,8 @@ pub async fn run(here: &Path, resume: Option<String>) -> Result<()> {
 }
 
 /// Waits for the board, for as long as the session that started this is there.
-pub async fn open(root: &Path) {
-    let session = std::os::unix::process::parent_id();
+/// The session is named, because it may already be gone when this starts.
+pub async fn open(root: &Path, session: u32) {
     while std::os::unix::process::parent_id() == session {
         if let Some((port, true)) = serve::find(root, 4888).await {
             let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };

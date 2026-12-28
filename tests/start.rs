@@ -55,6 +55,10 @@ fn one_command_gets_a_new_app_ready() {
     std::fs::write(root.join(".mcp.json"), r#"{"mcpServers":{"showmei":{"command":"showmei"}}}"#).unwrap();
     assert_eq!(&start(&["--resume", "abc"])[1..], ["--resume", "abc", "開工"]);
 
+    // Nothing keeps waiting for a session that has ended, even one that ended at once.
+    let gone = Command::new(BIN).arg("--project").arg(&root).args(["open", "--session", "1"]).env("SHOWMEI_HOME", &home).status().unwrap();
+    assert!(gone.success());
+
     // The browser opens when the board is there, and not before.
     assert!(!root.join("opened").exists());
     for program in ["open", "xdg-open"] {
