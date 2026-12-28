@@ -3,6 +3,7 @@ name = "showmei"
 version = "0.0.1"
 edition = "2024"
 description = "See every screen of your app on one board."
+license = "MIT"
 publish = false
 
 [dependencies]

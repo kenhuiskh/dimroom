@@ -128,3 +128,7 @@ cargo test && cargo clippy --all-targets
 ## Not built yet
 
 A Mac app worker.
+
+## License
+
+[MIT](LICENSE)
