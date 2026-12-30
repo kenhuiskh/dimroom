@@ -1,0 +1,56 @@
+<!doctype html><meta charset="utf-8"><title>試身室 spike</title>
+<style>
+body{margin:0;font:14px system-ui;background:#1c1c1c;color:#ddd}
+header{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:12px 16px;background:#272727}
+label{display:flex;gap:6px;align-items:center}button{font:inherit;color:inherit;background:#3a3a3a;border:1px solid #555;border-radius:6px;padding:6px 10px;cursor:pointer}
+#kept button{padding:4px;display:inline-flex;gap:2px;margin-right:6px}#kept i{width:16px;height:22px}
+main{display:flex;gap:16px;padding:16px;overflow-x:auto}figure{margin:0;flex:none}figcaption{margin-bottom:6px;color:#aaa}
+iframe{width:360px;height:740px;border:0;background:#fff}
+</style>
+<header><span id="presets"></span>
+<label>主色 <input type="color" id="accent"></label><label>底色 <input type="color" id="paper"></label><label>文字 <input type="color" id="ink"></label>
+<label><input type="checkbox" id="hard" checked> 連寫死嘅色一齊轉</label><button id="keep">留低呢件</button><span id="kept"></span></header><main></main>
+<script id="screens" type="application/json">[]</script>
+<script>
+const $ = (s) => document.querySelector(s), screens = JSON.parse($("#screens").textContent);
+const FIRST = { accent: "#006e64", paper: "#f8f6eb", ink: "#133d3e" };
+const PRESETS = { 原本: FIRST, 莓紅: { accent: "#a3265c", paper: "#f3eef7", ink: "#2b1836" }, 海軍藍: { accent: "#1f4b99", paper: "#eef2f6", ink: "#14233b" }, 磚紅: { accent: "#a8431f", paper: "#f4f1ec", ink: "#2c211c" } };
+let now = { ...FIRST }, kept = JSON.parse(localStorage.fitting ?? "[]");
+const parts = (c) => { // hue, saturation, lightness
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255), x = Math.max(r, g, b), n = Math.min(r, g, b), l = (x + n) / 2, d = x - n;
+  return [d ? (x === r ? ((g - b) / d + 6) % 6 : x === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 : 0, d ? d / (1 - Math.abs(2 * l - 1)) : 0, l];
+};
+/** Colours of the old accent's family that a stylesheet writes out: same lightness, new hue. */
+const moved = (css, accent) => css.replace(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi, (all) => {
+  const hex = all.length === 4 ? "#" + [...all.slice(1)].map((c) => c + c).join("") : all, [h, s, l] = parts(hex), [ah, as] = parts(accent);
+  return h > 150 && h < 200 && s > 0.12 ? `hsl(${ah.toFixed(0)} ${(Math.min(s, Math.max(as, 0.1)) * 100).toFixed(0)}% ${(l * 100).toFixed(0)}%)` : all;
+});
+const mix = (a, b, p) => `color-mix(in oklab, ${a} ${p}%, ${b})`;
+const tokens = ({ accent, paper, ink }) => { const both = (n, v) => `--color-${n}:${v}!important;--${n}:${v}!important;`; return `*,*::before,*::after,::backdrop{${both("harbour", accent)}${both("harbour-deep", mix(accent, "black", 78))}${both("paper", paper)}${both("paper-deep", mix(paper, ink, 90))}${both("card", mix(paper, "white", 25))}${both("ink", ink)}${both("ink-soft", mix(ink, paper, 74))}--mint:${mix(accent, "white", 16)}!important}`; };
+const frames = screens.map(({ name, html }) => {
+  // Same origin so that the styles can be reached, no scripts: nothing in the captured page can run.
+  const f = document.createElement("iframe"); f.setAttribute("sandbox", "allow-same-origin"); f.srcdoc = html;
+  const box = document.createElement("figure"), title = document.createElement("figcaption"); title.textContent = name; box.append(title, f); $("main").append(box);
+  f.onload = () => {
+    const d = f.contentDocument;
+    for (const x of d.querySelectorAll("dialog[data-modal]")) { x.removeAttribute("open"); x.showModal(); }
+    for (const x of d.querySelectorAll("[data-scroll]")) { const [left, top] = x.dataset.scroll.split(",").map(Number); x.scrollTo({ left, top, behavior: "instant" }); }
+    f.styles = [...d.querySelectorAll("style")].map((s) => [s, s.textContent]); f.look = d.head.appendChild(d.createElement("style")); wear();
+  };
+  return f;
+});
+function wear() {
+  const t = performance.now(), same = JSON.stringify(now) === JSON.stringify(FIRST);
+  for (const f of frames) if (f.look) {
+    f.look.textContent = same ? "" : tokens(now);
+    for (const [s, was] of f.styles) { const css = same || !$("#hard").checked ? was : moved(was, now.accent); if (s.textContent !== css) s.textContent = css; }
+  }
+  for (const k of Object.keys(now)) $("#" + k).value = now[k];
+  window.tookMs = performance.now() - t;
+}
+const drawKept = () => $("#kept").replaceChildren(...kept.map((k) => { const b = document.createElement("button"); for (const c of Object.values(k)) { const i = document.createElement("i"); i.style.background = c; b.append(i); } b.onclick = () => { now = { ...k }; wear(); }; return b; }));
+for (const [n, p] of Object.entries(PRESETS)) { const b = document.createElement("button"); b.textContent = n; b.onclick = () => { now = { ...p }; wear(); }; $("#presets").append(b, " "); }
+for (const k of Object.keys(FIRST)) $("#" + k).oninput = (e) => { now[k] = e.target.value; wear(); };
+$("#hard").onchange = wear; $("#keep").onclick = () => { kept.push({ ...now }); localStorage.fitting = JSON.stringify(kept); drawKept(); };
+drawKept(); wear();
+</script>
