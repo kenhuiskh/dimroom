@@ -39,6 +39,11 @@ pub fn orders_dir() -> Result<PathBuf> {
     Ok(home()?.join("orders"))
 }
 
+/// Frozen screens and the looks tried on them. `clean` never touches it.
+pub fn fittings_dir() -> Result<PathBuf> {
+    Ok(home()?.join("fittings"))
+}
+
 pub fn size_of(path: &Path) -> u64 {
     let Ok(meta) = path.symlink_metadata() else { return 0 };
     if !meta.is_dir() {

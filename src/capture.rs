@@ -22,12 +22,12 @@ pub struct Options {
 #[derive(Default, Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
-    cookies: Vec<Item>,
-    local_storage: Vec<Item>,
+    pub cookies: Vec<Item>,
+    pub local_storage: Vec<Item>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-struct Item {
+pub struct Item {
     name: String,
     value: String,
 }
@@ -49,6 +49,9 @@ struct Event {
     below: bool,
     problem: Option<String>,
     selector: Option<String>,
+    /// What a frozen page could not take along.
+    #[serde(default)]
+    lost: Vec<String>,
     #[serde(default)]
     bytes: u64,
 }
@@ -77,7 +80,7 @@ pub async fn sign_in(project: &Project, variant: &Variant, url: &str) -> Result<
 }
 
 /// The app's commit, with `+` when it has uncommitted changes.
-async fn commit(project: &Project) -> Option<String> {
+pub async fn commit(project: &Project) -> Option<String> {
     let git = |args: &'static [&'static str]| Command::new("git").arg("-C").arg(&project.root).args(args).stderr(Stdio::null()).output();
     let head = git(&["rev-parse", "--short", "HEAD"]).await.ok().filter(|o| o.status.success())?;
     let dirty = git(&["status", "--porcelain", "--", ".", ":(exclude).dimroom"]).await.is_ok_and(|o| !o.stdout.is_empty());
@@ -138,7 +141,7 @@ pub async fn run(project: &Project, options: Options) -> Result<Report> {
     let job = serde_json::json!({ "baseUrl": url, "outDir": dir, "jobs": options.jobs.max(1), "stepTimeoutMs": project.config.step_timeout_ms, "hide": project.config.hide, "block": project.config.block, "guessed": options.guessed, "plays": plays });
 
     let result = drive(&worker, &job, total, now.as_secs(), commit).await;
-    let (shots, bytes, dropped) = match result {
+    let Done { shots, bytes, dropped, .. } = match result {
         Ok(done) => done,
         Err(e) => {
             // The last good capture stays; only this unfinished one goes.
@@ -169,26 +172,40 @@ pub async fn run(project: &Project, options: Options) -> Result<Report> {
     Ok(Report { taken, total, took_ms, bytes, failed, dropped })
 }
 
-async fn drive(worker: &std::path::Path, job: &serde_json::Value, total: usize, at: u64, commit: Option<String>) -> Result<(BTreeMap<String, Shot>, u64, Vec<String>)> {
+/// What the worker did.
+#[derive(Default)]
+pub struct Done {
+    pub shots: BTreeMap<String, Shot>,
+    pub bytes: u64,
+    pub dropped: Vec<String>,
+    /// By key: what each frozen page could not take along.
+    pub lost: BTreeMap<String, Vec<String>>,
+}
+
+pub async fn drive(worker: &std::path::Path, job: &serde_json::Value, total: usize, at: u64, commit: Option<String>) -> Result<Done> {
     let mut child = crate::node::tool("node").arg("web.mjs").current_dir(worker).stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true).spawn().context("node did not start")?;
     let mut stdin = child.stdin.take().context("no worker input")?;
     stdin.write_all(&serde_json::to_vec(job)?).await?;
     drop(stdin);
     let mut lines = BufReader::new(child.stdout.take().context("no worker output")?).lines();
-    let (mut shots, mut bytes, mut dropped, mut done) = (BTreeMap::new(), 0, vec![], false);
-    let live = std::io::stdout().is_terminal();
+    let (mut all, mut done) = (Done::default(), false);
+    let live = total > 0 && std::io::stdout().is_terminal();
     while let Some(line) = lines.next_line().await? {
         let e: Event = serde_json::from_str(&line).with_context(|| format!("the web worker said something unexpected: {line}"))?;
         match e.event.as_str() {
             "shot" | "failed" => {
-                bytes += e.bytes;
-                shots.insert(format!("{}/{}/{}/{}", e.flow, e.state, e.variant, e.size), Shot { file: e.file, height: e.height, below: e.below, problem: e.problem, at, commit: commit.clone() });
+                all.bytes += e.bytes;
+                let key = format!("{}/{}/{}/{}", e.flow, e.state, e.variant, e.size);
+                if !e.lost.is_empty() {
+                    all.lost.insert(key.clone(), e.lost);
+                }
+                all.shots.insert(key, Shot { file: e.file, height: e.height, below: e.below, problem: e.problem, at, commit: commit.clone() });
                 if live {
-                    print!("\r{}/{total}", shots.len());
+                    print!("\r{}/{total}", all.shots.len());
                     std::io::stdout().flush()?;
                 }
             }
-            "drop" => dropped.extend(e.selector),
+            "drop" => all.dropped.extend(e.selector),
             "fatal" => bail!(e.problem.unwrap_or_default()),
             _ => done = true,
         }
@@ -197,7 +214,7 @@ async fn drive(worker: &std::path::Path, job: &serde_json::Value, total: usize, 
         print!("\r");
     }
     ensure!(child.wait().await?.success() && done, "the web worker stopped early");
-    Ok((shots, bytes, dropped))
+    Ok(all)
 }
 
 #[cfg(test)]

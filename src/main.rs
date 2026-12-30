@@ -1,5 +1,6 @@
 mod capture;
 mod explore;
+mod fit;
 mod home;
 mod mcp;
 mod node;
@@ -134,6 +135,7 @@ async fn doctor(here: &std::path::Path) -> Result<()> {
     });
     row("Captures", folder(home::captures_dir()?));
     row("Orders", folder(home::orders_dir()?));
+    row("Fittings", folder(home::fittings_dir()?));
     row("Web worker", folder(home::worker_dir()?));
     if worker::installed()? {
         let b = worker::browser().await?;
@@ -151,7 +153,7 @@ async fn doctor(here: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-/// Only ever removes folders that can be made again. Orders stay.
+/// Only ever removes folders that can be made again. Orders and fittings stay.
 fn clean(all: bool) -> Result<()> {
     let mut dirs = vec![home::captures_dir()?];
     if all {
