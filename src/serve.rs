@@ -1,6 +1,7 @@
 //! The board: a page and a small JSON address, on this computer only.
 use crate::project::Project;
-use crate::orders::{Desk, Target};
+use crate::fit::Room;
+use crate::orders::{Desk, Swap, Target};
 use crate::store;
 use anyhow::{Context, Result};
 use axum::extract::{DefaultBodyLimit, Path as UrlPath, Request, State};
@@ -10,6 +11,7 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,7 +37,7 @@ async fn board(State(root): State<Root>) -> Response {
     let answer = Project::open(&root).and_then(|p| {
         let captures = p.captures()?;
         let desk = Desk::open(&p)?;
-        Ok(serde_json::json!({ "config": public(&p), "root": p.root, "start": crate::start::command(), "flows": p.flows, "capture": store::load(&captures), "orders": desk.list()?, "sessions": desk.sessions() }))
+        Ok(serde_json::json!({ "config": public(&p), "root": p.root, "start": crate::start::command(), "flows": p.flows, "capture": store::load(&captures), "orders": desk.list()?, "fittings": Room::open(&p)?.list()?, "sessions": desk.sessions() }))
     });
     match answer {
         Ok(json) => ([(header::CACHE_CONTROL, "no-store")], Json(json)).into_response(),
@@ -85,6 +87,59 @@ async fn act(State(root): State<Root>, Json(act): Json<Act>) -> Response {
     match work() {
         Ok(id) => Json(serde_json::json!({ "id": id })).into_response(),
         Err(e) => (StatusCode::CONFLICT, format!("{e:#}")).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "do", rename_all = "lowercase")]
+enum Try {
+    /// Freezes screens, as `flow/state/variant/size`.
+    Make { screens: Vec<String> },
+    Keep { id: u32, parent: Option<u32>, colours: BTreeMap<String, String> },
+    Delete { id: u32 },
+    /// `pages` are the frozen screens as the board coloured them, by key.
+    Wear { id: u32, look: u32, text: String, session: Option<String>, swaps: Vec<Swap>, pages: BTreeMap<String, String> },
+}
+
+async fn fitting(State(root): State<Root>, Json(what): Json<Try>) -> Response {
+    let work = async {
+        let project = Project::open(&root)?;
+        let room = Room::open(&project)?;
+        Ok::<_, anyhow::Error>(Some(match what {
+            Try::Make { screens } => room.make(&project, screens).await?,
+            Try::Keep { id, parent, colours } => room.keep(id, parent, colours)?,
+            Try::Wear { id, look, text, session, swaps, pages } => room.wear(&project, id, look, &text, session, swaps, pages).await?,
+            Try::Delete { id } => {
+                room.delete(id)?;
+                return Ok(None);
+            }
+        }))
+    };
+    match work.await {
+        Ok(id) => Json(serde_json::json!({ "id": id })).into_response(),
+        Err(e) => (StatusCode::CONFLICT, format!("{e:#}")).into_response(),
+    }
+}
+
+/// A frozen page goes out as plain text. It comes from the app, and must never run at the board's own address, where it could give orders.
+async fn frozen(State(root): State<Root>, UrlPath((id, file)): UrlPath<(u32, String)>) -> Response {
+    let Ok(room) = Project::open(&root).and_then(|p| Room::open(&p)) else { return StatusCode::NOT_FOUND.into_response() };
+    if !file.ends_with(".html") {
+        return picture(&room.folder(id), &file).await;
+    }
+    if file.contains('/') || file.contains('\\') || file.starts_with('.') {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match tokio::fs::read(room.folder(id).join(file)).await {
+        Ok(bytes) => ([(header::CONTENT_TYPE, "text/plain; charset=utf-8"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff"), (header::CONTENT_SECURITY_POLICY, "sandbox; default-src 'none'"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn wanted(State(root): State<Root>, UrlPath((id, file)): UrlPath<(u32, String)>) -> Response {
+    match Project::open(&root).and_then(|p| Desk::open(&p)) {
+        Ok(desk) => picture(&desk.wanted(id), &file).await,
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
@@ -159,6 +214,10 @@ pub fn router(root: PathBuf) -> Router {
         .route("/api/board", get(board))
         .route("/api/root", get(|State(root): State<Root>| async move { root.display().to_string() }))
         .route("/api/orders", post(act).layer(DefaultBodyLimit::max(32 << 20)))
+        .route("/look.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript"), (header::CACHE_CONTROL, "no-store")], include_str!("../board/look.js")) }))
+        .route("/api/fittings", post(fitting).layer(DefaultBodyLimit::max(128 << 20)))
+        .route("/fitting/{id}/{file}", get(frozen))
+        .route("/wanted/{id}/{file}", get(wanted))
         .route("/shots/{*file}", get(shot))
         .route("/before/{id}/{*file}", get(before))
         .layer(middleware::from_fn(local_only))
@@ -202,7 +261,7 @@ mod tests {
             }
         }
         // Every sentence the page asks for is there.
-        let page = include_str!("../board/index.html");
+        let page = concat!(include_str!("../board/index.html"), include_str!("../board/look.js"));
         for start in ["t(\"", "data-t=\"", "data-label=\"", "data-title=\"", "data-hint=\""] {
             for (at, _) in page.match_indices(start) {
                 let before = page[..at].chars().last().unwrap_or(' ');

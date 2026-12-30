@@ -1,6 +1,6 @@
 // The web adapter. Reads one job as JSON on stdin and prints one JSON event per line on stdout.
 // It plays each flow once and photographs every state on the way. The protocol is in docs/format.md.
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright";
@@ -27,7 +27,7 @@ if (!exploring) {
   job = JSON.parse(input);
 }
 
-if (job) try { await fetch(job.baseUrl, { redirect: "manual", signal: AbortSignal.timeout(15_000) }); } catch (e) {
+if (job && !job.render) try { await fetch(job.baseUrl, { redirect: "manual", signal: AbortSignal.timeout(15_000) }); } catch (e) {
   emit({ event: "fatal", problem: `${job.baseUrl} does not answer. Start the app first. (${e.cause?.code ?? short(e)})` });
   process.exit(1);
 }
@@ -107,6 +107,91 @@ const controls = () => {
   }
   return out;
 };
+
+/**
+ * The whole page as one HTML document that needs nothing else: styles, pictures and fonts are inside, scripts are not.
+ * It looks as the page looks now, and says what could not come along. `__dimroomGet` reads what the page itself may not.
+ */
+const freeze = async () => {
+  const lost = new Set(), got = new Map();
+  const data = (address) => {
+    if (!got.has(address)) got.set(address, (async () => {
+      try {
+        const r = await fetch(address); if (!r.ok) throw new Error(r.status);
+        const blob = await r.blob();
+        return await new Promise((done) => { const f = new FileReader(); f.onload = () => done(f.result); f.readAsDataURL(blob); });
+      } catch { const s = await globalThis.__dimroomGet(address); if (!s) lost.add(`file ${address.slice(0, 100)}`); return s ?? "data:,"; }
+    })());
+    return got.get(address);
+  };
+  const text = async (address) => { const [head, body] = (await data(address)).split(/,(.*)/s); return /;base64$/.test(head) ? new TextDecoder().decode(Uint8Array.from(atob(body), (c) => c.charCodeAt(0))) : decodeURIComponent(body ?? ""); };
+  // What the browser was asked to prefer is settled now: the frozen page may be opened in another one, such as a dark one.
+  const asked = (s) => s.replace(/\(\s*prefers-[a-z-]+\s*(:\s*[a-z-]+\s*)?\)/g, (m) => (matchMedia(m).matches ? "(min-width:0px)" : "(max-width:0px)"));
+  const inline = async (css, base) => {
+    const link = /url\(\s*(["']?)(?!data:|#)([^"')]+)\1\s*\)/g, found = await Promise.all([...css.matchAll(link)].map((m) => data(new URL(m[2], base).href)));
+    let i = 0; return asked(css.replace(link, () => `url("${found[i++]}")`));
+  };
+  const all = [document.documentElement, ...document.documentElement.querySelectorAll("*")];
+  const root = document.documentElement.cloneNode(true), copies = [root, ...root.querySelectorAll("*")];
+  const sheets = new Map([...document.styleSheets].map((s) => [s.ownerNode, s])), rules = (s) => [...s.cssRules].map((r) => r.cssText).join("\n");
+  const style = async (css, base, media) => { const n = document.createElement("style"); n.textContent = (await inline(css, base)).replace(/<\/style/gi, "<\\/style"); if (media) n.media = asked(media); return n; };
+  await Promise.all(all.map(async (e, i) => {
+    const c = copies[i], tag = e.localName;
+    for (const a of [...c.attributes]) if (/^on/i.test(a.name) || /^\s*javascript:/i.test(a.value)) c.removeAttribute(a.name);
+    if (e.shadowRoot && e.checkVisibility()) { const r = e.getBoundingClientRect(); if (r.width && r.height) lost.add(`shadow root in ${tag}`); }
+    if (e.scrollTop || e.scrollLeft) c.setAttribute("data-dimroom-scroll", `${e.scrollLeft},${e.scrollTop}`);
+    if (sheets.has(e)) {
+      const s = sheets.get(e);
+      // The text as it was written, not cssRules: Chromium loses shorthands that hold var() when it writes rules out.
+      c.replaceWith(s.disabled ? "" : await style(tag === "link" ? await text(e.href) : e.textContent.trim() ? e.textContent : rules(s), s.href ?? document.baseURI, e.media));
+    } else if (e.matches("script,link,noscript,base,template,style,object,embed,meta[http-equiv]")) c.remove();
+    else if (tag === "img") { if (e.currentSrc) c.src = await data(e.currentSrc); for (const a of ["srcset", "sizes", "loading"]) c.removeAttribute(a); }
+    else if (tag === "source") c.remove();
+    else if (tag === "canvas") {
+      const img = document.createElement("img"); for (const a of c.attributes) img.setAttribute(a.name, a.value);
+      try { img.src = e.toDataURL(); } catch { /* It holds a picture from elsewhere. */ }
+      lost.add("canvas"); c.replaceWith(img);
+    } else if (tag === "iframe" || tag === "video" || tag === "audio") { if (e.checkVisibility()) lost.add(tag); for (const a of ["src", "srcdoc", "autoplay"]) c.removeAttribute(a); if (e.poster) c.poster = await data(e.poster); }
+    else if (tag === "input") { c.setAttribute("value", e.type === "password" ? "" : e.value); c.toggleAttribute("checked", e.checked); }
+    else if (tag === "textarea") c.textContent = e.value;
+    else if (tag === "option") c.toggleAttribute("selected", e.selected);
+    else if (tag === "use" || tag === "image") for (const a of ["href", "xlink:href"]) { const h = e.getAttribute(a); if (h && !/^(#|data:)/.test(h)) c.setAttribute(a, await data(new URL(h, document.baseURI).href)); }
+    if (c.getAttribute("style")?.includes("url(")) c.setAttribute("style", await inline(c.getAttribute("style"), document.baseURI));
+    if (tag === "dialog" && e.matches(":modal")) c.setAttribute("data-dimroom-modal", "");
+  }));
+  const head = root.querySelector("head");
+  for (const s of document.adoptedStyleSheets) head.append(await style(rules(s), document.baseURI));
+  // Nothing in it may run or reach the network, wherever it is opened.
+  const safe = document.createElement("meta"); safe.httpEquiv = "Content-Security-Policy"; safe.content = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
+  head.prepend(safe);
+  return { html: "<!doctype html>\n" + root.outerHTML, lost: [...lost] };
+};
+/** What a page without scripts cannot do for itself. The board does the same to its frames. */
+const wake = () => {
+  for (const d of document.querySelectorAll("dialog[data-dimroom-modal]")) { d.removeAttribute("open"); d.showModal(); }
+  for (const e of document.querySelectorAll("[data-dimroom-scroll]")) { const [left, top] = e.dataset.dimroomScroll.split(",").map(Number); e.scrollTo({ left, top, behavior: "instant" }); }
+};
+/** Photographs what the window shows. */
+async function snap(page, size, file) {
+  const cdp = await page.context().newCDPSession(page), [x, y] = await page.evaluate(() => [scrollX, scrollY]);
+  const { data } = await cdp.send("Page.captureScreenshot", { format: "webp", quality: 90, clip: { x, y, width: size.width, height: size.height, scale: size.scale } });
+  await cdp.detach(); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, Buffer.from(data, "base64"));
+}
+/** Photographs a frozen page, in a window without a network. */
+async function still(browser, html, size, file) {
+  const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.scale, reducedMotion: "reduce", offline: true });
+  try {
+    const page = await context.newPage();
+    await page.setContent(html, { waitUntil: "load" });
+    await page.addStyleTag({ content: "*{caret-color:transparent!important}" });
+    await page.evaluate(wake); await page.evaluate(settled); await snap(page, size, file);
+  } finally { await context.close(); }
+}
+if (job?.render) {
+  const browser = await chromium.launch(), left = [...job.render];
+  await Promise.all(Array.from({ length: Math.min(4, left.length) }, async () => { for (let r; (r = left.shift()); ) await still(browser, readFileSync(r.html, "utf8"), r.size, r.file); }));
+  await browser.close(); emit({ event: "done" }); process.exit(0);
+}
 
 /** A new, empty browser window, signed in as the variant, that hides and blocks what the project says. */
 async function fresh(browser, job, variant, size) {
@@ -216,6 +301,18 @@ async function play(browser, { flow, variant, size }) {
     try {
       await reach(s);
       await page.evaluate(settled);
+      if (job.freeze) {
+        // Only the chosen screens. The others are on the way to them.
+        if (!job.freeze.includes(`${flow.id}/${s.id}`)) continue;
+        const name = join(job.outDir, `${flow.id}.${s.id}.${variant.id}.${size.id}`);
+        await page.exposeFunction("__dimroomGet", async (address) => { try { const r = await context.request.get(address); return r.ok() ? `data:${r.headers()["content-type"] ?? ""};base64,${(await r.body()).toString("base64")}` : null; } catch { return null; } }).catch(() => 0);
+        await snap(page, size, `${name}.webp`);
+        const { html, lost } = await page.evaluate(freeze);
+        writeFileSync(`${name}.html`, html);
+        await still(browser, html, size, `${name}.frozen.webp`);
+        emit({ event: "shot", ...at, state: s.id, file: `${flow.id}.${s.id}.${variant.id}.${size.id}.html`, lost, bytes: html.length, ms: Math.round(performance.now() - t) });
+        continue;
+      }
       let tall = await page.evaluate(height, size.scale), was = null;
       // Only when the flow asks: going down a page can disturb it, and a fixed bar would cover the middle of the picture.
       const whole = s.whole ?? flow.whole, below = !whole && tall > size.height;

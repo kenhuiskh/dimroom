@@ -192,6 +192,12 @@ impl Server {
         if let Ok(bytes) = std::fs::read(self.desk.marked(order.id)) {
             content.push(json!({ "type": "image", "mimeType": "image/jpeg", "data": base64::engine::general_purpose::STANDARD.encode(bytes) }));
         }
+        // Two are enough to see it. The brief says where all of them are.
+        for key in order.wear.iter().filter(|_| !order.undo).flat_map(|w| &w.screens).take(2) {
+            if let Ok(bytes) = std::fs::read(self.desk.wanted(order.id).join(orders::flat(key))) {
+                content.push(json!({ "type": "image", "mimeType": "image/webp", "data": base64::engine::general_purpose::STANDARD.encode(bytes) }));
+            }
+        }
         content
     }
 
@@ -207,6 +213,8 @@ impl Server {
         if order.kind == Kind::Map {
             return self.finish_map(&order, &project, note).await;
         }
+        // A look is everywhere, so one flow says too little.
+        let check = if order.wear.is_some() && check == "flow" { "all" } else { check };
         let flows = match check {
             "none" => {
                 self.desk.finish(id, &self.session, note, commits, Check { what: check.into(), ..Check::default() })?;
@@ -225,6 +233,19 @@ impl Server {
             let keys = after.shots.keys().filter(|k| flows.is_empty() || flows.iter().any(|f| k.split('/').next() == Some(f))).cloned().collect();
             orders::compare((&desk.before(id), &before), (&captures.join(&after.run), &after), keys)
         }).await?;
+        let mut alike = std::collections::BTreeMap::new();
+        if let Some(w) = order.wear.as_ref().filter(|_| !order.undo) {
+            let (captures, wanted, screens) = (self.project.captures()?, self.desk.wanted(id), w.screens.clone());
+            alike = tokio::task::spawn_blocking(move || {
+                let Ok(_still) = store::hold(&captures) else { return Default::default() };
+                let Some(m) = store::load(&captures) else { return Default::default() };
+                screens.into_iter().filter_map(|k| {
+                    let now = std::fs::read(captures.join(&m.run).join(m.shots.get(&k)?.file.as_ref()?)).ok()?;
+                    let part = orders::alike(&std::fs::read(wanted.join(orders::flat(&k))).ok()?, &now)?;
+                    Some((k, part))
+                }).collect()
+            }).await?;
+        }
         let same = !changes.iter().any(|c| c.key == order.target.key());
         let broken: Vec<_> = report.failed.iter().map(|(k, p)| format!("{k}: {p}")).collect();
         let mut text = format!("Photographed {} screens. {} look different from before the order.\n", report.taken, changes.len());
@@ -234,10 +255,16 @@ impl Server {
         if same && !order.undo {
             text += "The marked screen itself looks the same as before. If that is not what the owner wants, you can tell them in the next round.\n";
         }
+        for (k, part) in &alike {
+            text += &format!("{k} is {:.0}% like the look the owner chose.\n", part * 100.0);
+        }
+        if alike.values().any(|p| *p < 0.95) {
+            text += "Below 95%, compare your picture with the chosen one. If something was missed, tell the owner what, for the next round.\n";
+        }
         for b in broken.iter().take(10) {
             text += &format!("Not reached: {b}\n");
         }
-        self.desk.finish(id, &self.session, note, commits, Check { what: check.into(), changes, broken, ..Check::default() })?;
+        self.desk.finish(id, &self.session, note, commits, Check { what: check.into(), changes, broken, alike, ..Check::default() })?;
         text += "The owner now sees the old and new pictures. Call next_order again.";
         Ok(said(&text))
     }
@@ -394,6 +421,19 @@ fn map_brief(project: &Project, order: &Order) -> String {
     s
 }
 
+/// The look the owner chose, as colours to replace and pictures to reach.
+fn look_brief(w: &orders::Wear, pictures: &std::path::Path) -> String {
+    let mut s = String::from("\nNEW LOOK\n  The owner tried new colours on frozen copies of these screens and chose this look. Give the whole app these colours, not only these screens. Change colours only: no sizes, no layout, no words.\n  The pictures show how it must look:\n");
+    for k in &w.screens {
+        s += &format!("    {k}: {}\n", pictures.join(orders::flat(k)).display());
+    }
+    s += "  Colours, the most used first, with the CSS variables that hold them:\n";
+    for c in &w.swaps {
+        s += &format!("    {} -> {}{}\n", c.from, c.to, if c.names.is_empty() { String::new() } else { format!("  ({})", c.names.join(", ")) });
+    }
+    s + "  Change the variables where they are defined. Where one of these colours is written out in a rule, use the variable that has it now, or add one. Search the code for each old colour, in every way it can be written, also in TypeScript and SVG. One that is partly transparent keeps its opacity.\n  A colour with a meaning of its own, such as red for an error, stays when it is not in this list. Pictures and photographs stay.\n  Use check \"all\".\n"
+}
+
 fn brief(project: &Project, order: &Order, desk: &Desk) -> String {
     if order.kind == Kind::Map {
         return if order.tidy { tidy_brief(project, order) } else { map_brief(project, order) };
@@ -413,6 +453,9 @@ fn brief(project: &Project, order: &Order, desk: &Desk) -> String {
         if !order.commits.is_empty() {
             s += &format!("Your commits for it: {}\n", order.commits.join(", "));
         }
+    }
+    if let Some(w) = order.wear.as_ref().filter(|_| !order.undo) {
+        s += &look_brief(w, &desk.wanted(order.id));
     }
     let flow = project.flows.iter().find(|f| f.id == t.flow);
     let state = flow.and_then(|f| f.states.iter().find(|x| x.id == t.state));

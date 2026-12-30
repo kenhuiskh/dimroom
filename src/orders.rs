@@ -78,6 +78,28 @@ impl Target {
     }
 }
 
+/// One colour of the app and what it becomes. `names` are the CSS variables that hold it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Swap {
+    pub from: String,
+    pub to: String,
+    #[serde(default)]
+    pub names: Vec<String>,
+}
+
+/// A look from the fitting room that the app must get.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Wear {
+    pub fitting: u32,
+    pub look: u32,
+    /// The screens it was tried on, as `flow/state/variant/size`. Each has a picture of how it must look.
+    pub screens: Vec<String>,
+    pub swaps: Vec<Swap>,
+    /// How much of each screen looks as chosen, from 0 to 1, after the last round.
+    #[serde(default)]
+    pub alike: std::collections::BTreeMap<String, f64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Order {
     pub id: u32,
@@ -90,6 +112,8 @@ pub struct Order {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
     pub target: Target,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wear: Option<Wear>,
     pub status: Status,
     /// The session that does it, or did it last. Its follow-ups go back to the same one.
     #[serde(default)]
@@ -126,12 +150,13 @@ pub struct Check {
     pub moves: Moves,
     pub changes: Vec<Change>,
     pub broken: Vec<String>,
+    pub alike: std::collections::BTreeMap<String, f64>,
 }
 
 impl Order {
     fn new(id: u32, target: Target, text: &str) -> Self {
         let notes = vec![Note { who: "you".into(), text: text.into(), at: now() }];
-        Self { id, kind: Kind::Screen, tidy: false, language: None, target, status: Status::Draft, session: None, notes, undo: false, commits: vec![], checked: None, changes: vec![], broken: vec![], moves: Moves::default(), taken: 0, took: 0, tokens: vec![] }
+        Self { id, kind: Kind::Screen, tidy: false, language: None, target, wear: None, status: Status::Draft, session: None, notes, undo: false, commits: vec![], checked: None, changes: vec![], broken: vec![], moves: Moves::default(), taken: 0, took: 0, tokens: vec![] }
     }
 }
 
@@ -238,6 +263,24 @@ impl Desk {
         })
     }
 
+    /// Asks for a look from the fitting room. `pictures` is a folder that shows it on each screen.
+    pub fn wear(&self, wear: Wear, text: &str, pictures: &Path, session: Option<String>) -> Result<u32> {
+        let key = wear.screens.first().context("a look needs a screen")?;
+        let [flow, state, variant, size] = key.split('/').collect::<Vec<_>>()[..] else { anyhow::bail!("\"{key}\" is not a screen") };
+        let target = Target { flow: flow.into(), state: state.into(), variant: variant.into(), size: size.into(), ..Target::default() };
+        self.change(|book| {
+            book.last += 1;
+            std::fs::create_dir_all(self.dir.join("wanted"))?;
+            std::fs::rename(pictures, self.wanted(book.last)).context("cannot keep the pictures of the look")?;
+            book.orders.push(Order { wear: Some(wear), status: Status::Sent, session, ..Order::new(book.last, target, text) });
+            Ok(book.last)
+        })
+    }
+
+    pub fn wanted(&self, id: u32) -> PathBuf {
+        self.dir.join(format!("wanted/{id}"))
+    }
+
     pub fn edit(&self, id: u32, text: &str) -> Result<()> {
         ensure!(!text.trim().is_empty(), "write what to change");
         self.on(id, &[Status::Draft], |o| {
@@ -311,6 +354,7 @@ impl Desk {
     fn tidy(&self, id: u32) {
         let _ = std::fs::remove_dir_all(self.before(id));
         let _ = std::fs::remove_file(self.marked(id));
+        let _ = std::fs::remove_dir_all(self.wanted(id));
     }
 
     // What a session does.
@@ -426,6 +470,9 @@ impl Desk {
                     o.commits.push(c);
                 }
             }
+            if let Some(w) = &mut o.wear {
+                w.alike = check.alike;
+            }
             // Without a revert commit the change is still in the app, so it must not count as taken back.
             o.undo &= o.commits.len() > had;
             (o.status, o.checked, o.changes, o.broken, o.moves) = (Status::Ready, Some(check.what), check.changes, check.broken, check.moves);
@@ -483,6 +530,21 @@ pub fn compare(before: (&Path, &Manifest), after: (&Path, &Manifest), keys: Vec<
     let mut found = found.into_inner().unwrap();
     found.sort_by_key(|c| keys.iter().position(|k| *k == c.key));
     found
+}
+
+/// The picture of a screen in a flat folder.
+pub fn flat(key: &str) -> String {
+    format!("{}.webp", key.replace('/', "."))
+}
+
+/// How much of two pictures is the same, from 0 to 1. None when they cannot be laid on each other.
+pub fn alike(a: &[u8], b: &[u8]) -> Option<f64> {
+    let ((w, h, step, a), (w2, h2, step2, b)) = (pixels(a)?, pixels(b)?);
+    if (w, h) != (w2, h2) {
+        return None;
+    }
+    let other = a.chunks_exact(step).zip(b.chunks_exact(step2)).filter(|(p, q)| p.iter().zip(*q).take(3).any(|(x, y)| x.abs_diff(*y) > 24)).count();
+    Some(1.0 - other as f64 / (w * h) as f64)
 }
 
 fn difference(a: &[u8], b: &[u8]) -> Option<[f64; 4]> {

@@ -57,6 +57,10 @@ The core starts the worker, writes one JSON job to its standard input, and reads
 
 Job: `baseUrl`, `outDir`, `jobs` (flows at once), `stepTimeoutMs`, `hide`, `block`, `guessed`, and `plays`. Each play is one `flow`, `size` and `variant` (with its `cookies` and `localStorage`).
 
+With `freeze`, a list of `flow/state`, the worker takes no normal pictures. For each of these states it writes `<flow>.<state>.<variant>.<size>.html`, the page as one file without scripts; `.webp`, a picture of the app; and `.frozen.webp`, a picture of that file. Its `shot` then has the HTML as `file`, and `lost`: what could not come along.
+
+With `render`, a list of `html`, `size` and `file`, the worker only photographs these HTML files, without a network.
+
 | Event | Fields |
 |---|---|
 | `shot` | `flow`, `state`, `variant`, `size`, `file` (WebP, relative to `outDir`), `height` (CSS pixels, only for a whole page longer than the window), `below` (`true` when the page goes on below the picture), `bytes`, `ms` |

@@ -57,6 +57,18 @@ Stay on the board:
 2. Claude changes the code and commits it. dimroom photographs the screens again.
 3. Look at old and new, with every other screen that changed. Then Accept, Change again (another round) or Undo (revert its commits).
 
+## Try new colours
+
+The fitting room (試身室) is for an app that looks too much like every other AI-made app. Try colours on your own screens first, and change code only when you like what you see.
+
+1. Open Fitting room beside the map and choose up to six screens. One of each common kind is chosen for you. Your app must be running.
+2. dimroom freezes each screen as one file on this computer, and says so when a frozen screen does not look like the app.
+3. Change the background, the text and the main colours, or begin from an idea. All screens change at once. This uses no AI and no tokens, and does not touch your app.
+4. Keep the looks you like. The history only grows, and shows which look came from which.
+5. Press "I take this one". Claude gets the list of old and new colours and a picture of each screen as it must be. When it is done, dimroom says how much of each screen looks as you chose.
+
+It finds the colours in the styles themselves, whether they are in variables or written out in a rule. Photographs, drawings with many colours, and canvas or 3D scenes stay as they are. Layout does not change here: for that, mark a screen. A dark look made from a light app is only a start, because dark needs more than other colours.
+
 ## Keep the map up to date
 
 The board shows the journeys in `.dimroom/flows`. When the app has new pages, press Update beside Map. Claude walks through the app in a real browser, adds what is new, repairs what is not reached, and takes off what is gone. You see what came and went, and Undo puts the old map back.
@@ -120,6 +132,7 @@ dimroom cannot open such a session again for you, and does not know its tokens.
 | Your flows and settings | `.dimroom/` in your app; keep it in git | by hand |
 | Pictures | `~/.dimroom/captures` | `dimroom clean` |
 | Orders, and the old pictures of open ones | `~/.dimroom/orders` | by hand; `clean` keeps them |
+| Frozen screens and the looks tried on them. They hold what the screens showed | `~/.dimroom/fittings` | on the board; `clean` keeps them |
 | Web worker (Playwright, exact version), and Node if dimroom brought it | `~/.dimroom/worker`, `~/.dimroom/node` | `dimroom clean --all` |
 | Chromium | Playwright's own folder, `~/Library/Caches/ms-playwright` on a Mac, or `PLAYWRIGHT_BROWSERS_PATH` when you set it. `dimroom doctor` shows which | `npx playwright uninstall` |
 
@@ -132,6 +145,7 @@ Set `DIMROOM_HOME` to use another folder than `~/.dimroom`. `dimroom doctor` lis
 | `src/` | Rust | Commands, projects, storage, orders, finding the way through an app, the board's server, the MCP server |
 | `worker/web.mjs` | JavaScript, Playwright | Plays flows in Chromium and takes the pictures |
 | `board/index.html` | One page, no build step | The board |
+| `board/look.js` | JavaScript | Finds the colours of a frozen screen and changes them |
 
 The core only knows the worker's protocol, so another worker can photograph Mac apps later.
 
@@ -152,7 +166,7 @@ cargo test && cargo clippy --all-targets
 
 ## Not built yet
 
-A Mac app worker.
+A Mac app worker. Trying other layouts in the fitting room.
 
 ## License
 
